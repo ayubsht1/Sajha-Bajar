@@ -1,0 +1,6 @@
+{
+  "name": "SajhaBazaar",
+  "description": "Multi-vendor e-commerce marketplace for Nepal with vendor-specific manual bank transfer payments, customer accounts, vendor studio, and admin console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
