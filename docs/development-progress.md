@@ -6,9 +6,55 @@ Progress is measured by working functionality, verification, and configuration c
 
 ## Estimated completion
 
-**Overall: approximately 48% complete.**
+**Overall: approximately 55% complete.**
 
-This estimate reflects a large React/TypeScript UI scaffold, a compilable Express foundation, a validated Prisma schema, and a live migrated PostgreSQL database. No authenticated or persistent marketplace workflow is implemented yet. The remaining backend/API and feature work is still the largest portion of the project.
+This estimate reflects a broad frontend scaffold, PostgreSQL/Prisma foundations, verified authentication/RBAC, and verified vendor/store management. Catalog, product, order, and payment workflows remain unimplemented.
+
+## Vendor and store management milestone
+
+Audit date: 2026-12-30
+
+**Status:** Implemented and verified
+
+### Completed
+
+- Customer-only vendor applications with validated store/business address/contact details.
+- Application statuses `PENDING`, `APPROVED`, and `REJECTED`; operational vendor status remains separate.
+- Duplicate application prevention, including database uniqueness race handling.
+- Applicant status endpoint with rejection reason and approval timestamp.
+- Admin vendor list/detail, approval, rejection with reason, and store profile management.
+- Approval/rejection audit log entries. Approval updates vendor application state, active store status, and user role transactionally.
+- Only approved `VENDOR` users can access their store management routes.
+- Store owners can retrieve/update only their own store using identity-bound `/vendor/me` routes.
+- Store profile includes business type/registration number, business address, location, contact info, logo and banner URLs.
+- PNG/JPEG/WebP logo and banner uploads, capped at 5 MB, with content-signature checks. Files are saved under ignored local `apps/api/uploads` and exposed through `/uploads`.
+- A follow-up data migration marks existing active vendors as approved while retaining their data.
+- Schema changes reuse `Vendor`; no separate duplicate application/store model was added.
+
+### New endpoints
+
+- `GET /api/v1/vendor/applications/me`
+- `PATCH /api/v1/vendor/me`
+- `PUT /api/v1/vendor/me/media/logo`
+- `PUT /api/v1/vendor/me/media/banner`
+- `GET /api/v1/admin/vendors/:vendorId`
+- `POST /api/v1/admin/vendors/:vendorId/reject`
+- `PATCH /api/v1/admin/vendors/:vendorId`
+
+Existing application, vendor self-view, admin list, and approval routes now expose the expanded status/profile behavior.
+
+### Verification
+
+- Prisma validation passed.
+- Prisma Client generated successfully.
+- Vendor management migrations applied and database reported in sync.
+- Workspace TypeScript checks passed.
+- `npm.cmd test` passed: 2 files, 15 integration tests.
+- Tests verified application submission/status, duplicate prevention, admin rejection/approval, pending restrictions, profile updates, owner-bound access, customer/unauthorized restrictions, admin store management, and media upload validation.
+
+### Remaining deployment constraint
+
+Uploads currently use local disk storage. This is verified for development but is not durable on a default ephemeral Render filesystem. Configure a persistent Render disk or external object storage before production; no frontend integration, products, or other marketplace features were added.
 
 ## Authentication and RBAC milestone
 
@@ -28,10 +74,10 @@ Audit date: 2026-12-30
 - Access-token validation that reloads the current user role and account status.
 - Server-side role enforcement for `CUSTOMER`, `VENDOR`, and `ADMIN`.
 - Owner-or-admin account resource protection.
-- Customer vendor applications with `PENDING_APPROVAL` status.
+- Customer vendor applications with separate `PENDING`, `APPROVED`, and `REJECTED` application status.
 - Approved vendor-only vendor management access.
 - Admin vendor listing and approval endpoints.
-- Vendor approval atomically updates vendor status and owner role.
+- Vendor approval atomically updates application/store status and owner role.
 - CORS origin allowlisting with credential support.
 - Zod validation on auth and vendor application payloads.
 - Vitest/Supertest API integration tests against PostgreSQL.

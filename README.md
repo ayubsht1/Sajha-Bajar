@@ -49,9 +49,18 @@ The API uses bearer access tokens and HttpOnly refresh-token cookies.
 - `GET /api/v1/account/me` - return the authenticated account.
 - `GET /api/v1/account/:userId` - allow only the account owner or an administrator.
 - `POST /api/v1/vendor/applications` - submit a customer vendor application.
+- `GET /api/v1/vendor/applications/me` - check the signed-in applicant's status and rejection reason.
 - `GET /api/v1/vendor/me` - return vendor details only after approval.
+- `PATCH /api/v1/vendor/me` - update the approved vendor's own store profile and business details.
+- `PUT /api/v1/vendor/me/media/logo` - upload an approved vendor's PNG, JPEG, or WebP logo (5 MB max).
+- `PUT /api/v1/vendor/me/media/banner` - upload an approved vendor's PNG, JPEG, or WebP banner (5 MB max).
 - `GET /api/v1/admin/vendors` - list vendor applications (administrator only).
+- `GET /api/v1/admin/vendors/:vendorId` - view a vendor application and store (administrator only).
 - `POST /api/v1/admin/vendors/:vendorId/approve` - approve a vendor (administrator only).
+- `POST /api/v1/admin/vendors/:vendorId/reject` - reject a pending application with a reason (administrator only).
+- `PATCH /api/v1/admin/vendors/:vendorId` - update a store profile (administrator only).
+
+Vendor application status is `PENDING`, `APPROVED`, or `REJECTED`; operational store status remains `ACTIVE`, `PENDING_APPROVAL`, or `SUSPENDED`. Store media is currently saved under ignored `apps/api/uploads` and served from `/uploads`. This local disk storage is suitable for development; configure persistent Render disk or external object storage before production use.
 
 Configure `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `CORS_ORIGINS` in `apps/api/.env`. Use comma-separated HTTPS origins for Vercel frontend deployments. Production should use secure, `SameSite=None` refresh cookies; local development uses secure cookies disabled and `SameSite=Lax`.
 

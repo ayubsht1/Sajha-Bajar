@@ -2,6 +2,7 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
+import { fileURLToPath } from 'node:url';
 import { env } from './config/env.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { healthRouter } from './routes/health.route.js';
@@ -32,6 +33,7 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
+app.use('/uploads', express.static(fileURLToPath(new URL('../uploads/', import.meta.url))));
 
 app.use('/api/v1/health', healthRouter);
 app.use('/api/v1/auth', authRouter);

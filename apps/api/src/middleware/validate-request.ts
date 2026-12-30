@@ -27,6 +27,10 @@ export function validateRequest(
     }
 
     res.locals.validatedRequest = result.data;
+    res.locals.validatedRequests = {
+      ...res.locals.validatedRequests,
+      [source]: result.data,
+    };
     next();
   };
 }
