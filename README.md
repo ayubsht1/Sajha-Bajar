@@ -14,21 +14,47 @@ Sajha Bazaar is organized as an npm-workspaces monorepo. The existing storefront
 - npm
 - PostgreSQL for migrations and database-backed development
 
-## Setup
+## Local setup
 
 From the repository root:
 
 ```powershell
 npm install
+Copy-Item .env.example .env
 Copy-Item apps\api\.env.example apps\api\.env
 ```
 
-Set `DATABASE_URL` in `apps/api/.env` to a real local PostgreSQL database before running migrations. Do not commit `.env` files. The frontend's existing `.env.example` is unchanged; configure its AI Studio variables only when needed.
+Update the local `.env` values for `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`, then set the matching `DATABASE_URL` in `apps/api/.env`. The local `.env` and `apps/api/.env` files are ignored and must not be committed.
 
-Generate Prisma Client and apply the development migration:
+## Local PostgreSQL
+
+Docker Compose runs the development PostgreSQL container with a persistent named volume. It does not delete existing database data when stopped.
 
 ```powershell
+npm run db:up
+npm run db:status
+npm run db:logs
+npm run db:down
+```
+
+Docker Compose configuration:
+
+- Database: `sajha_bazaar`
+- Host port: `5432`
+- Container: PostgreSQL 16 Alpine
+- Volume: `sajha_bazaar_postgres_data`
+- Restart policy: `unless-stopped`
+
+After the PostgreSQL container is healthy, validate and prepare Prisma:
+
+```powershell
+npm run prisma:validate --workspace=@sajhabazaar/api
 npm run prisma:generate --workspace=@sajhabazaar/api
+```
+
+The initial migration should be created only after Prisma validation succeeds:
+
+```powershell
 npm run db:migrate --workspace=@sajhabazaar/api
 ```
 

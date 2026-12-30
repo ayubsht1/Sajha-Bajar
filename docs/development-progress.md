@@ -1,22 +1,262 @@
-# Development progress
+# Development Progress Audit
 
-Progress is measured by task scope rather than by the number of files created. Milestones are weighted by the work they require; a milestone is not complete until its checks pass.
+Audit date: 2026-12-30
 
-## Monorepo preparation milestone
+Progress is measured by working functionality, verification, and configuration completeness rather than by the number of generated files. A feature is marked complete only when source, workspace scripts, and an applicable build or runtime check have been verified.
 
-- **Status:** In Progress
-- **Estimated completion:** 0% (baseline before implementation)
-- **Completed tasks:** Existing project layout and backend foundation were inspected.
-- **Remaining tasks:** Relocate workspaces, configure npm workspaces/root scripts, add shared package scaffolding, document architecture/schema, initialize Git if needed, install and verify the monorepo.
-- **Known issues:** No local `.env`/`DATABASE_URL`; local PostgreSQL is not listening on port 5432. The backend dependency tree reports four high-severity development-tool advisories requiring a breaking Prisma upgrade to fix automatically.
-- **Next recommended milestone:** Complete and validate monorepo preparation; then stop for user direction.
+## Estimated completion
 
-## Planned implementation milestones
+**Overall: approximately 38% complete.**
 
-1. **Monorepo and development foundation** — current milestone.
-2. **API contracts and frontend integration** — Axios/TanStack Query integration with existing Vite pages; no UI redesign.
-3. **Authentication and authorization** — after explicit approval to begin feature development.
-4. **Catalog, account, vendor, and admin APIs** — staged by existing workflows.
-5. **Transactional checkout, manual payment proofs, disputes, and reporting** — after API foundations and database setup.
+This estimate reflects a large React/TypeScript UI scaffold, a compilable Express foundation, a validated Prisma schema, and a live migrated PostgreSQL database. No authenticated or persistent marketplace workflow is implemented yet. The remaining backend/API and feature work is still the largest portion of the project.
 
-Database-dependent work remains blocked until a real PostgreSQL URL and local service are available. No GitHub repository or remote is to be created.
+## PostgreSQL and Prisma database foundation milestone
+
+Audit date: 2026-12-30
+
+**Status:** Completed
+
+### Verified completed
+
+- Docker Desktop is running and Docker Compose is available.
+- A root [docker-compose.yml](../docker-compose.yml) defines PostgreSQL 16 Alpine with:
+  - database `sajha_bazaar`
+  - persistent named volume `sajha_bazaar_postgres_data`
+  - `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` environment interpolation
+  - host port `5432:5432`
+  - `pg_isready` health check
+  - `unless-stopped` restart policy
+- The container is running and reported healthy.
+- `pg_isready` reports that PostgreSQL accepts connections.
+- Direct SQL connected as the configured database user to `sajha_bazaar`.
+- Root [.env.example](../.env.example) and [apps/api/.env.example](../apps/api/.env.example) document non-secret placeholders/configuration.
+- Ignored local `.env` and `apps/api/.env` files contain the development credentials and `DATABASE_URL`.
+- `.env` files are confirmed ignored by Git.
+- Prisma loaded `DATABASE_URL` from `apps/api/.env`.
+- Prisma schema validation passed.
+- Prisma Client was generated successfully.
+- Prisma Client `$queryRawUnsafe` connected to `sajha_bazaar` and returned `current_database=sajha_bazaar`, `current_user=sajha_bazaar`.
+- Initial migration `20261230050132_init` was created and applied.
+- Prisma migration status reports: `Database schema is up to date!`
+- PostgreSQL contains 17 application tables plus the `_prisma_migrations` table.
+- The 22 foreign-key relationships defined by the Prisma schema are present in PostgreSQL.
+- Workspace TypeScript checks passed.
+
+### Database verification
+
+Application tables present after migration:
+
+```text
+addresses
+audit_logs
+auth_sessions
+categories
+order_items
+parent_orders
+payment_disputes
+payment_receipts
+platform_settings
+product_images
+products
+reviews
+users
+vendor_bank_details
+vendor_orders
+vendors
+wishlist_items
+```
+
+PostgreSQL enum types and foreign-key relationships for user, vendor, product, review, wishlist, order, receipt, dispute, and audit records were created by the initial migration.
+
+### Root database scripts
+
+- `npm run db:up`
+- `npm run db:down`
+- `npm run db:logs`
+- `npm run db:status`
+
+`db:down` uses `docker compose down` without `-v`, so it preserves the named PostgreSQL volume and existing database data.
+
+## Completed
+
+### Monorepo and workspace setup
+
+- npm workspaces are configured for `apps/web`, `apps/api`, and `packages/shared`.
+- Root scripts exist for workspace build, typecheck, and test execution.
+- Workspace dependency resolution was verified with `npm.cmd ls --workspaces --depth=0`.
+- Git is initialized on `main` and tracks `origin/main`; the worktree was clean before and after the audit.
+- Build output and `.env` files are excluded by the relevant ignore rules.
+
+### Frontend
+
+- The existing Vite + React + TypeScript application is preserved.
+- React Router routes are implemented for:
+  - Marketplace home, product list/detail, store list/detail, cart, checkout, order confirmation, login, and registration.
+  - Customer account profile, orders, payments, and wishlist.
+  - Vendor overview, products, orders, and settings.
+  - Admin overview, vendors, customers, products, categories, orders/disputes, and settings.
+- Core layouts, shared UI components, shared marketplace components, and dashboard components are present.
+- React 19, Zustand, React Hook Form, Zod, Recharts, Sonner, Tailwind CSS, and Lucide dependencies are resolved.
+- The frontend production build completed successfully.
+- Frontend TypeScript validation passed.
+
+### Backend foundation
+
+- Express + TypeScript API workspace is configured and its TypeScript check passed.
+- Security and transport middleware is present: Helmet, credentialed CORS, a 1 MB JSON limit, 404 handling, and centralized error handling.
+- Zod environment parsing is implemented for API port, frontend origin, node environment, and PostgreSQL URL.
+- Zod request-validation middleware is present.
+- The API build completed successfully.
+- A live built API process passed:
+  - `GET /api/v1/health` returned HTTP 200 and `{"status":"ok"}`.
+  - An unknown route returned a structured HTTP 404 response.
+
+### Shared contracts
+
+- `packages/shared` builds successfully.
+- Zod schemas and transport types exist for roles and status values.
+- Shared success, error, and pagination response types are defined.
+
+### Database design
+
+- PostgreSQL/Prisma is configured as the persistence architecture.
+- A comprehensive Prisma schema is present for users, sessions, vendors, categories, products, images, reviews, addresses, wishlists, parent/vendor orders, order items, receipts, disputes, settings, and audit logs.
+- Decimal, UUID, timestamp, JSONB, uniqueness, and index decisions are documented.
+- Architecture and database-schema documentation is present.
+
+## In progress
+
+### Frontend data integration
+
+Many pages and workflows exist, but the implementation is still primarily a mock/static UI rather than a verified API-backed application:
+
+- Customer marketplace, account, vendor, and admin screens exist and route successfully.
+- Zustand/cart-related state exists in source, but remote HTTP integration is not established.
+- Axios and TanStack Query are planned but are not configured as API integrations.
+- Frontend behavior that depends on server data, authentication, inventory, checkout totals, or payment proofs is not proven end-to-end.
+
+### Monorepo/database preparation
+
+- Workspace structure and scripts are complete enough to compile and build.
+- Local PostgreSQL and Prisma database configuration are complete for development.
+- The initial migration is applied; explicit database business constraints documented as pending still need to be implemented in a later migration.
+
+## Not started
+
+The following planned features have no verified implementation:
+
+1. Authentication and authorization.
+2. User registration/login, password handling, sessions, route guards, and role enforcement.
+3. Catalog APIs for products, categories, stores/vendors, reviews, and wishlist.
+4. Account APIs for profiles, addresses, and order history.
+5. Vendor APIs for product management, orders, fulfillment, tracking, and bank settings.
+6. Admin APIs for customer/vendor/category/product/order/dispute management and platform settings.
+7. Transactional checkout with server-calculated prices, shipping, commissions, stock reservation, and order snapshots.
+8. Manual payment receipt upload, verification/rejection, and dispute resolution.
+9. Database seed data.
+10. Automated unit, integration, API, and end-to-end test suites.
+11. CI/CD configuration and deployment configuration.
+12. Production media/object storage for uploads.
+
+## Issues and blockers
+
+### Confirmed
+
+- No automated test files or test scripts are configured.
+- `npm test` exits successfully but executes no test suites.
+- The web production build emits a Vite configuration warning: native config loading does not support `__dirname`; migration to `import.meta.dirname` is recommended by Vite.
+- The web production build emits a bundle-size warning: the generated JavaScript bundle is approximately 1.09 MB before gzip.
+- The existing `apps/web/.env.example` is AI Studio-oriented and does not document API integration variables.
+
+### Unverified / configuration dependent
+
+- Authentication, authorization, checkout, payment, vendor, admin, and catalog behavior has not been exercised.
+- Frontend runtime behavior beyond compilation/build was not browser-automated in this audit.
+- Security dependency advisories were not re-audited as part of this no-install audit.
+- Database seed data has not been created.
+- Explicit PostgreSQL CHECK constraints and rating/stock/amount invariant enforcement are not yet implemented.
+
+## Project structure
+
+```text
+Sajha Bazar/
+├── apps/
+│   ├── api/
+│   │   ├── prisma/
+│   │   │   └── schema.prisma
+│   │   ├── src/
+│   │   │   ├── config/env.ts
+│   │   │   ├── lib/prisma.ts
+│   │   │   ├── middleware/
+│   │   │   ├── routes/health.route.ts
+│   │   │   ├── app.ts
+│   │   │   └── server.ts
+│   │   ├── package.json
+│   │   ├── tsconfig.json
+│   │   └── .env.example
+│   └── web/
+│       ├── src/
+│       │   ├── components/
+│       │   ├── pages/
+│       │   ├── assets/
+│       │   ├── App.tsx
+│       │   ├── index.css
+│       │   ├── main.tsx
+│       │   └── types/index.ts
+│       ├── package.json
+│       ├── tsconfig.json
+│       └── vite.config.ts
+├── packages/
+│   └── shared/
+│       ├── src/index.ts
+│       ├── package.json
+│       └── tsconfig.json
+├── docs/
+│   ├── architecture.md
+│   ├── database-schema.md
+│   └── development-progress.md
+├── package.json
+└── package-lock.json
+```
+
+Key configuration and implementation files:
+
+- [package.json](../package.json) — npm workspaces and root scripts.
+- [apps/web/src/App.tsx](../apps/web/src/App.tsx) — current customer/vendor/admin route map.
+- [apps/api/src/app.ts](../apps/api/src/app.ts) — API middleware and route registration.
+- [apps/api/src/server.ts](../apps/api/src/server.ts) — HTTP listener and shutdown handling.
+- [apps/api/prisma/schema.prisma](../apps/api/prisma/schema.prisma) — PostgreSQL persistence model.
+- [packages/shared/src/index.ts](../packages/shared/src/index.ts) — shared Zod schemas and response types.
+- [docs/architecture.md](./architecture.md) — workspace boundaries and integration plan.
+- [docs/database-schema.md](./database-schema.md) — database model and constraints documentation.
+
+## Tests and validation
+
+All commands below used the Windows npm `.cmd` entry point to bypass the PowerShell script execution-policy wrapper.
+
+| Command | Actual result |
+|---|---|
+| `npm.cmd run typecheck` | Passed. Shared, web, and API workspaces reported no TypeScript errors. |
+| `npm.cmd test` | Passed only as a script-level no-op; no workspace defines a test script and no test files exist. |
+| `npm.cmd run build` | Passed. Shared and API TypeScript builds and the Vite production build completed successfully. |
+| `npm.cmd run db:up` | Passed. Docker Compose started PostgreSQL and the container became healthy. |
+| `npm.cmd run db:status` | Passed. PostgreSQL 16 container is healthy and mapping `5432:5432`. |
+| `docker compose exec -T postgres pg_isready -U sajha_bazaar -d sajha_bazaar` | Passed. PostgreSQL reports accepting connections. |
+| `npm.cmd run prisma:validate --workspace=@sajhabazaar/api` | Passed. Prisma loaded `apps/api/.env` and the schema is valid. |
+| `npm.cmd run prisma:generate --workspace=@sajhabazaar/api` | Passed. Prisma Client 6.19.3 was generated. |
+| Initial Prisma migration `20261230050132_init` | Passed. Migration was created and applied; migration status is up to date. |
+| Prisma `$queryRawUnsafe` connectivity probe | Passed. Returned database `sajha_bazaar`, user `sajha_bazaar`, and connected value `1`. |
+| `npm.cmd ls --workspaces --depth=0` | Passed. All workspace packages and dependencies resolved. |
+| `curl.exe -i --max-time 5 http://localhost:4000/api/v1/health` | Passed. HTTP 200; `{"status":"ok"}`. |
+| `curl.exe -i --max-time 5 http://localhost:4000/api/v1/not-found` | Passed. HTTP 404 with a structured `NOT_FOUND` JSON error. |
+| Git worktree status | Passed. `main` was clean and tracking `origin/main`; build outputs remained ignored. |
+
+One optional migration-status command attempt using `prisma migrate dev --status` was invalid for that CLI command. The correct `prisma migrate status` command passed. The initial validation and test attempts through `npm.ps1` were also blocked by PowerShell execution policy and are not counted as project failures.
+
+## Exact next steps
+
+The database foundation is ready for the next approved milestone. Remaining setup work is:
+
+1. Keep Docker PostgreSQL running for API/database development.
+2. Add database seed data only when it becomes part of an approved feature milestone.
+3. Add explicit database CHECK constraints and a test runner before marketplace feature implementation.
