@@ -160,13 +160,17 @@ describe('authentication and RBAC', () => {
         name: 'Auth Test Vendor',
         tagline: 'Testing vendor access',
         description: 'A focused vendor application created by the auth integration tests.',
+        businessType: 'Retail',
+        businessAddress: '10 Test Street',
+        province: 'Bagmati',
+        district: 'Kathmandu',
         city: 'Kathmandu',
         logoInitials: 'AT',
         email: testEmails[1],
         phone: '9800000002',
       });
     expect(application.status).toBe(201);
-    expect(application.body.data.status).toBe('PENDING_APPROVAL');
+    expect(application.body.data.applicationStatus).toBe('PENDING');
 
     const pending = await request(app)
       .get('/api/v1/vendor/me')

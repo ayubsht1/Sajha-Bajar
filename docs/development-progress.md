@@ -6,9 +6,89 @@ Progress is measured by working functionality, verification, and configuration c
 
 ## Estimated completion
 
-**Overall: approximately 48% complete.**
+**Overall: approximately 65% complete.**
 
-This estimate reflects a large React/TypeScript UI scaffold, a compilable Express foundation, a validated Prisma schema, and a live migrated PostgreSQL database. No authenticated or persistent marketplace workflow is implemented yet. The remaining backend/API and feature work is still the largest portion of the project.
+This estimate reflects a broad frontend scaffold, PostgreSQL/Prisma foundations, verified authentication/RBAC, vendor/store management, product catalog and inventory APIs. Order, checkout, payment, and frontend-to-API workflows remain unimplemented.
+
+## Product catalog and inventory milestone
+
+Audit date: 2026-12-30
+
+**Status:** Implemented and verified
+
+### Completed
+
+- Approved vendors can create, list, view, update, and archive their own products.
+- Product create/update validates name, description, SKU, category, price, discount, stock and product status.
+- Discounted prices are calculated server-side from the undiscounted price; responses include sale price, compare-at price, and calculated discount percentage.
+- Product drafts and pending-review products are supported; archival is soft deletion to preserve product and inventory history.
+- Products can use active categories and include up to eight image URLs; PNG/JPEG/WebP binary uploads can be repeated to upload multiple images (5 MB each).
+- Product variants use the existing Product parent with new `ProductVariant` rows for attributes, per-variant SKU, discounted price, active state and inventory.
+- Product and variant stock adjustments are transactionally recorded as inventory movements, with atomic conditional updates and nonnegative SQL CHECK constraints.
+- Initial stock is also recorded as an inventory movement.
+- Vendors can inspect inventory history and query low-stock products/variants by threshold.
+- Public catalog supports search by name/description, category/vendor/price filters, price/newest sorting, pagination, and product detail by slug.
+- Public responses exclude drafts, inactive categories/vendors, and unavailable stock. `availability=unavailable` intentionally returns no public products.
+- Admins can create/update/list/deactivate categories with optional parent-child hierarchy. Hierarchy cycles are rejected; categories referenced by products cannot be deleted.
+- Database changes reuse Product, ProductImage, and Category and add ProductVariant and InventoryMovement only for new variant/history requirements.
+
+### Verification
+
+- Prisma validation passed and all migrations are applied.
+- Workspace TypeScript checks and production builds passed.
+- `npm.cmd test` passed: 3 test files, 21 API integration tests.
+- Tests cover product creation/update/archive, category assignment/tree, variants, stock adjustments and negative-stock rejection, inventory history/low stock, vendor ownership, public availability, search/filter/sort/pagination, image uploads, and admin category authorization/deactivation.
+
+### Remaining constraints
+
+- Product images use local disk storage for development; configure persistent Render storage or external object storage before production.
+- Frontend integration and order/checkout/payment workflows remain out of scope.
+
+## Vendor and store management milestone
+
+Audit date: 2026-12-30
+
+**Status:** Implemented and verified
+
+### Completed
+
+- Customer-only vendor applications with validated store/business address/contact details.
+- Application statuses `PENDING`, `APPROVED`, and `REJECTED`; operational vendor status remains separate.
+- Duplicate application prevention, including database uniqueness race handling.
+- Applicant status endpoint with rejection reason and approval timestamp.
+- Admin vendor list/detail, approval, rejection with reason, and store profile management.
+- Approval/rejection audit log entries. Approval updates vendor application state, active store status, and user role transactionally.
+- Only approved `VENDOR` users can access their store management routes.
+- Store owners can retrieve/update only their own store using identity-bound `/vendor/me` routes.
+- Store profile includes business type/registration number, business address, location, contact info, logo and banner URLs.
+- PNG/JPEG/WebP logo and banner uploads, capped at 5 MB, with content-signature checks. Files are saved under ignored local `apps/api/uploads` and exposed through `/uploads`.
+- A follow-up data migration marks existing active vendors as approved while retaining their data.
+- Schema changes reuse `Vendor`; no separate duplicate application/store model was added.
+
+### New endpoints
+
+- `GET /api/v1/vendor/applications/me`
+- `PATCH /api/v1/vendor/me`
+- `PUT /api/v1/vendor/me/media/logo`
+- `PUT /api/v1/vendor/me/media/banner`
+- `GET /api/v1/admin/vendors/:vendorId`
+- `POST /api/v1/admin/vendors/:vendorId/reject`
+- `PATCH /api/v1/admin/vendors/:vendorId`
+
+Existing application, vendor self-view, admin list, and approval routes now expose the expanded status/profile behavior.
+
+### Verification
+
+- Prisma validation passed.
+- Prisma Client generated successfully.
+- Vendor management migrations applied and database reported in sync.
+- Workspace TypeScript checks passed.
+- `npm.cmd test` passed: 2 files, 15 integration tests.
+- Tests verified application submission/status, duplicate prevention, admin rejection/approval, pending restrictions, profile updates, owner-bound access, customer/unauthorized restrictions, admin store management, and media upload validation.
+
+### Remaining deployment constraint
+
+Uploads currently use local disk storage. This is verified for development but is not durable on a default ephemeral Render filesystem. Configure a persistent Render disk or external object storage before production; no frontend integration, products, or other marketplace features were added.
 
 ## Authentication and RBAC milestone
 
@@ -28,10 +108,10 @@ Audit date: 2026-12-30
 - Access-token validation that reloads the current user role and account status.
 - Server-side role enforcement for `CUSTOMER`, `VENDOR`, and `ADMIN`.
 - Owner-or-admin account resource protection.
-- Customer vendor applications with `PENDING_APPROVAL` status.
+- Customer vendor applications with separate `PENDING`, `APPROVED`, and `REJECTED` application status.
 - Approved vendor-only vendor management access.
 - Admin vendor listing and approval endpoints.
-- Vendor approval atomically updates vendor status and owner role.
+- Vendor approval atomically updates application/store status and owner role.
 - CORS origin allowlisting with credential support.
 - Zod validation on auth and vendor application payloads.
 - Vitest/Supertest API integration tests against PostgreSQL.
@@ -107,8 +187,8 @@ Audit date: 2026-12-30
 - Prisma Client `$queryRawUnsafe` connected to `sajha_bazaar` and returned `current_database=sajha_bazaar`, `current_user=sajha_bazaar`.
 - Initial migration `20261230050132_init` was created and applied.
 - Prisma migration status reports: `Database schema is up to date!`
-- PostgreSQL contains 17 application tables plus the `_prisma_migrations` table.
-- The 22 foreign-key relationships defined by the Prisma schema are present in PostgreSQL.
+- At the initial database audit, PostgreSQL contained 17 application tables and 22 foreign keys. Catalog migrations add `product_variants`, `inventory_movements`, their relations, and the category hierarchy.
+- PostgreSQL currently contains 19 application tables, 27 foreign keys, and the inventory CHECK constraints; `_prisma_migrations` is separate.
 - Workspace TypeScript checks passed.
 
 ### Database verification
@@ -208,42 +288,36 @@ Many pages and workflows exist, but the implementation is still primarily a mock
 
 - Workspace structure and scripts are complete enough to compile and build.
 - Local PostgreSQL and Prisma database configuration are complete for development.
-- The initial migration is applied; explicit database business constraints documented as pending still need to be implemented in a later migration.
+- Authentication, vendor management, and catalog migrations are applied and Prisma reports the schema is in sync.
 
 ## Not started
 
 The following planned features have no verified implementation:
 
-1. Authentication and authorization.
-2. User registration/login, password handling, sessions, route guards, and role enforcement.
-3. Catalog APIs for products, categories, stores/vendors, reviews, and wishlist.
-4. Account APIs for profiles, addresses, and order history.
-5. Vendor APIs for product management, orders, fulfillment, tracking, and bank settings.
-6. Admin APIs for customer/vendor/category/product/order/dispute management and platform settings.
-7. Transactional checkout with server-calculated prices, shipping, commissions, stock reservation, and order snapshots.
-8. Manual payment receipt upload, verification/rejection, and dispute resolution.
-9. Database seed data.
-10. Automated unit, integration, API, and end-to-end test suites.
-11. CI/CD configuration and deployment configuration.
-12. Production media/object storage for uploads.
+1. Account profile/address management, reviews, and wishlist APIs.
+2. Vendor order/fulfillment/tracking and additional admin customer/product/order/settings workflows.
+3. Transactional checkout with server-calculated shipping/commission, stock reservation, and order snapshots.
+4. Manual payment receipt upload/verification and dispute resolution.
+5. Database seed data.
+6. Automated unit and end-to-end suites beyond the current API integration suite.
+7. CI/CD and deployment configuration.
+8. Persistent production media/object storage.
 
 ## Issues and blockers
 
 ### Confirmed
 
-- No automated test files or test scripts are configured.
-- `npm test` exits successfully but executes no test suites.
 - The web production build emits a Vite configuration warning: native config loading does not support `__dirname`; migration to `import.meta.dirname` is recommended by Vite.
 - The web production build emits a bundle-size warning: the generated JavaScript bundle is approximately 1.09 MB before gzip.
 - The existing `apps/web/.env.example` is AI Studio-oriented and does not document API integration variables.
 
 ### Unverified / configuration dependent
 
-- Authentication, authorization, checkout, payment, vendor, admin, and catalog behavior has not been exercised.
+- Checkout, payment, account CRUD, wishlist, and review behavior has not been exercised because those features are not implemented.
 - Frontend runtime behavior beyond compilation/build was not browser-automated in this audit.
 - Security dependency advisories were not re-audited as part of this no-install audit.
 - Database seed data has not been created.
-- Explicit PostgreSQL CHECK constraints and rating/stock/amount invariant enforcement are not yet implemented.
+- Explicit PostgreSQL CHECK constraints for rating, commission, order quantities, and other non-inventory invariants remain unimplemented.
 
 ## Project structure
 
@@ -257,7 +331,12 @@ Sajha Bazar/
 │   │   │   ├── config/env.ts
 │   │   │   ├── lib/prisma.ts
 │   │   │   ├── middleware/
-│   │   │   ├── routes/health.route.ts
+│   │   │   ├── routes/
+│   │   │   │   ├── auth.route.ts
+│   │   │   │   ├── categories.route.ts
+│   │   │   │   ├── products.route.ts
+│   │   │   │   ├── vendor-products.route.ts
+│   │   │   │   └── vendor.route.ts
 │   │   │   ├── app.ts
 │   │   │   └── server.ts
 │   │   ├── package.json
@@ -284,6 +363,8 @@ Sajha Bazar/
 │   ├── architecture.md
 │   ├── database-schema.md
 │   └── development-progress.md
+├── docker-compose.yml
+├── .env.example
 ├── package.json
 └── package-lock.json
 ```
@@ -294,6 +375,9 @@ Key configuration and implementation files:
 - [apps/web/src/App.tsx](../apps/web/src/App.tsx) — current customer/vendor/admin route map.
 - [apps/api/src/app.ts](../apps/api/src/app.ts) — API middleware and route registration.
 - [apps/api/src/server.ts](../apps/api/src/server.ts) — HTTP listener and shutdown handling.
+- [apps/api/src/routes/vendor-products.route.ts](../apps/api/src/routes/vendor-products.route.ts) — vendor product, variant, image, and inventory endpoints.
+- [apps/api/src/routes/products.route.ts](../apps/api/src/routes/products.route.ts) — public product catalog and detail endpoints.
+- [apps/api/src/routes/categories.route.ts](../apps/api/src/routes/categories.route.ts) — public and admin category endpoints.
 - [apps/api/prisma/schema.prisma](../apps/api/prisma/schema.prisma) — PostgreSQL persistence model.
 - [packages/shared/src/index.ts](../packages/shared/src/index.ts) — shared Zod schemas and response types.
 - [docs/architecture.md](./architecture.md) — workspace boundaries and integration plan.
@@ -306,26 +390,29 @@ All commands below used the Windows npm `.cmd` entry point to bypass the PowerSh
 | Command | Actual result |
 |---|---|
 | `npm.cmd run typecheck` | Passed. Shared, web, and API workspaces reported no TypeScript errors. |
-| `npm.cmd test` | Passed only as a script-level no-op; no workspace defines a test script and no test files exist. |
-| `npm.cmd run build` | Passed. Shared and API TypeScript builds and the Vite production build completed successfully. |
+| `npm.cmd test` | Passed. 3 API integration test files; 21 tests passed. |
+| `npm.cmd run build` | Passed. Shared and API TypeScript builds and the Vite production build completed; the existing `__dirname` and large bundle warnings remain. |
 | `npm.cmd run db:up` | Passed. Docker Compose started PostgreSQL and the container became healthy. |
 | `npm.cmd run db:status` | Passed. PostgreSQL 16 container is healthy and mapping `5432:5432`. |
 | `docker compose exec -T postgres pg_isready -U sajha_bazaar -d sajha_bazaar` | Passed. PostgreSQL reports accepting connections. |
 | `npm.cmd run prisma:validate --workspace=@sajhabazaar/api` | Passed. Prisma loaded `apps/api/.env` and the schema is valid. |
 | `npm.cmd run prisma:generate --workspace=@sajhabazaar/api` | Passed. Prisma Client 6.19.3 was generated. |
 | Initial Prisma migration `20261230050132_init` | Passed. Migration was created and applied; migration status is up to date. |
+| Vendor/store and catalog migrations | Passed. Vendor application fields, variants, inventory movements, category hierarchy, and inventory CHECK constraints are applied. |
+| `npm.cmd run db:migrate --workspace=@sajhabazaar/api` | Passed. Prisma reports the database schema is in sync. |
 | Prisma `$queryRawUnsafe` connectivity probe | Passed. Returned database `sajha_bazaar`, user `sajha_bazaar`, and connected value `1`. |
 | `npm.cmd ls --workspaces --depth=0` | Passed. All workspace packages and dependencies resolved. |
 | `curl.exe -i --max-time 5 http://localhost:4000/api/v1/health` | Passed. HTTP 200; `{"status":"ok"}`. |
 | `curl.exe -i --max-time 5 http://localhost:4000/api/v1/not-found` | Passed. HTTP 404 with a structured `NOT_FOUND` JSON error. |
-| Git worktree status | Passed. `main` was clean and tracking `origin/main`; build outputs remained ignored. |
+| Product/vendor/category API integration tests | Passed. Ownership and authorization, product/variant CRUD, catalog visibility and filters, inventory movements and negative-stock rejection, media upload validation, and category management are covered. |
 
 One optional migration-status command attempt using `prisma migrate dev --status` was invalid for that CLI command. The correct `prisma migrate status` command passed. The initial validation and test attempts through `npm.ps1` were also blocked by PowerShell execution policy and are not counted as project failures.
 
 ## Exact next steps
 
-The database foundation is ready for the next approved milestone. Remaining setup work is:
+The catalog/inventory API milestone is ready for the next approved milestone. Remaining work includes:
 
-1. Keep Docker PostgreSQL running for API/database development.
-2. Add database seed data only when it becomes part of an approved feature milestone.
-3. Add explicit database CHECK constraints and a test runner before marketplace feature implementation.
+1. Configure persistent Render/object storage for store and product media before production.
+2. Integrate the existing frontend screens with the API in a separate approved milestone.
+3. Implement account CRUD, reviews, wishlist, order flows, checkout, payments, and disputes in their approved phases.
+4. Add seed data, end-to-end tests, and CI/CD.

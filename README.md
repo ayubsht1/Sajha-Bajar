@@ -49,9 +49,37 @@ The API uses bearer access tokens and HttpOnly refresh-token cookies.
 - `GET /api/v1/account/me` - return the authenticated account.
 - `GET /api/v1/account/:userId` - allow only the account owner or an administrator.
 - `POST /api/v1/vendor/applications` - submit a customer vendor application.
+- `GET /api/v1/vendor/applications/me` - check the signed-in applicant's status and rejection reason.
 - `GET /api/v1/vendor/me` - return vendor details only after approval.
+- `PATCH /api/v1/vendor/me` - update the approved vendor's own store profile and business details.
+- `PUT /api/v1/vendor/me/media/logo` - upload an approved vendor's PNG, JPEG, or WebP logo (5 MB max).
+- `PUT /api/v1/vendor/me/media/banner` - upload an approved vendor's PNG, JPEG, or WebP banner (5 MB max).
 - `GET /api/v1/admin/vendors` - list vendor applications (administrator only).
+- `GET /api/v1/admin/vendors/:vendorId` - view a vendor application and store (administrator only).
 - `POST /api/v1/admin/vendors/:vendorId/approve` - approve a vendor (administrator only).
+- `POST /api/v1/admin/vendors/:vendorId/reject` - reject a pending application with a reason (administrator only).
+- `PATCH /api/v1/admin/vendors/:vendorId` - update a store profile (administrator only).
+
+Vendor application status is `PENDING`, `APPROVED`, or `REJECTED`; operational store status remains `ACTIVE`, `PENDING_APPROVAL`, or `SUSPENDED`. Store media is currently saved under ignored `apps/api/uploads` and served from `/uploads`. This local disk storage is suitable for development; configure persistent Render disk or external object storage before production use.
+
+## Product catalog and inventory API
+
+- `POST /api/v1/vendor/products` - create a product, optional variants, initial stock, and image URLs.
+- `GET /api/v1/vendor/products` and `GET /api/v1/vendor/products/:productId` - list and view the signed-in vendor's products.
+- `PATCH /api/v1/vendor/products/:productId` - update product fields, discount, category, status, or replace its image URL list.
+- `DELETE /api/v1/vendor/products/:productId` - archive a product rather than hard-delete it.
+- `POST /api/v1/vendor/products/:productId/images` - upload one PNG/JPEG/WebP image per request (repeat to upload multiple; max 8 images, 5 MB each).
+- `POST /api/v1/vendor/products/:productId/variants`, `PATCH /api/v1/vendor/products/:productId/variants/:variantId`, and `DELETE /api/v1/vendor/products/:productId/variants/:variantId` - manage per-product SKU, attributes, price, and availability.
+- `POST /api/v1/vendor/products/:productId/inventory-adjustments` - atomically adjust product or variant stock; body accepts `delta`, optional `variantId`, and `reason`.
+- `GET /api/v1/vendor/products/:productId/inventory-movements` - view inventory history for an owned product.
+- `GET /api/v1/vendor/products/inventory/low-stock?threshold=5` - list the vendor's low-stock products and variants.
+- `GET /api/v1/products` and `GET /api/v1/products/:slug` - public published, in-stock catalog.
+- `GET /api/v1/categories` - list active categories and optional children using `parentId`.
+- `GET /api/v1/admin/categories`, `POST /api/v1/admin/categories`, `PATCH /api/v1/admin/categories/:categoryId`, and `DELETE /api/v1/admin/categories/:categoryId` - administrator category management. DELETE safely deactivates unused categories; categories with products must be deactivated with PATCH.
+
+Product `price` inputs represent the undiscounted price. The API calculates and persists the discounted sale price; the public `price`, `compareAtPrice`, and `discountPercent` describe the resulting prices. Public catalog queries support `search`, `categoryId`, `vendorId`, `minPrice`, `maxPrice`, `availability`, `sortBy=price_asc|price_desc|newest`, `page`, and `pageSize`. Public results always exclude drafts, inactive categories/vendors, and out-of-stock products. `availability=unavailable` returns no public items by design.
+
+Product uploads are stored in ignored `apps/api/uploads/products` for development and served from `/uploads`. As with store uploads, production needs persistent storage/object storage.
 
 Configure `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `CORS_ORIGINS` in `apps/api/.env`. Use comma-separated HTTPS origins for Vercel frontend deployments. Production should use secure, `SameSite=None` refresh cookies; local development uses secure cookies disabled and `SameSite=Lax`.
 
@@ -83,12 +111,12 @@ npm run dev:web
 npm run dev:api
 ```
 
-The web app uses port 3000 and the API defaults to port 4000. The backend foundation currently exposes `GET /api/v1/health`; marketplace endpoints and frontend API integration are planned, not implemented.
+The web app uses port 3000 and the API defaults to port 4000. The API exposes health, authentication, vendor/store, product catalog, inventory, and category management endpoints. Frontend API integration and order/checkout/payment workflows remain unimplemented.
 
 ## Root scripts
 
 - `npm run build` — builds all workspaces that define a build script
 - `npm run typecheck` — typechecks all workspaces that define a typecheck script
-- `npm test` — runs workspace test scripts when present; no automated test suites are configured yet
+- `npm test` — runs the API integration tests against the configured PostgreSQL database
 
 See [docs/architecture.md](./docs/architecture.md), [docs/database-schema.md](./docs/database-schema.md), and [docs/development-progress.md](./docs/development-progress.md).
