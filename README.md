@@ -37,6 +37,24 @@ npm run db:logs
 npm run db:down
 ```
 
+## Authentication API
+
+The API uses bearer access tokens and HttpOnly refresh-token cookies.
+
+- `POST /api/v1/auth/register` - register a customer account.
+- `POST /api/v1/auth/login` - log in and receive an access token.
+- `POST /api/v1/auth/refresh` - rotate the refresh session and issue a new access token.
+- `POST /api/v1/auth/logout` - revoke the refresh session and clear the cookie.
+- `GET /api/v1/auth/me` - return the authenticated user.
+- `GET /api/v1/account/me` - return the authenticated account.
+- `GET /api/v1/account/:userId` - allow only the account owner or an administrator.
+- `POST /api/v1/vendor/applications` - submit a customer vendor application.
+- `GET /api/v1/vendor/me` - return vendor details only after approval.
+- `GET /api/v1/admin/vendors` - list vendor applications (administrator only).
+- `POST /api/v1/admin/vendors/:vendorId/approve` - approve a vendor (administrator only).
+
+Configure `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `CORS_ORIGINS` in `apps/api/.env`. Use comma-separated HTTPS origins for Vercel frontend deployments. Production should use secure, `SameSite=None` refresh cookies; local development uses secure cookies disabled and `SameSite=Lax`.
+
 Docker Compose configuration:
 
 - Database: `sajha_bazaar`

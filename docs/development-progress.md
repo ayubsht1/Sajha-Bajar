@@ -6,9 +6,78 @@ Progress is measured by working functionality, verification, and configuration c
 
 ## Estimated completion
 
-**Overall: approximately 38% complete.**
+**Overall: approximately 48% complete.**
 
 This estimate reflects a large React/TypeScript UI scaffold, a compilable Express foundation, a validated Prisma schema, and a live migrated PostgreSQL database. No authenticated or persistent marketplace workflow is implemented yet. The remaining backend/API and feature work is still the largest portion of the project.
+
+## Authentication and RBAC milestone
+
+Audit date: 2026-12-30
+
+**Status:** Completed and verified
+
+### Completed
+
+- Customer registration and login endpoints.
+- bcrypt password hashing with a cost of 12 for registration and admin seed/setup records.
+- Short-lived JWT access tokens with configurable expiration.
+- Refresh tokens stored only as SHA-256 hashes in `AuthSession.tokenHash`.
+- HttpOnly refresh-token cookies with secure and SameSite configuration for local and production deployments.
+- Refresh-token rotation: the consumed session is revoked and replaced atomically.
+- Logout revocation and refresh-cookie clearing.
+- Access-token validation that reloads the current user role and account status.
+- Server-side role enforcement for `CUSTOMER`, `VENDOR`, and `ADMIN`.
+- Owner-or-admin account resource protection.
+- Customer vendor applications with `PENDING_APPROVAL` status.
+- Approved vendor-only vendor management access.
+- Admin vendor listing and approval endpoints.
+- Vendor approval atomically updates vendor status and owner role.
+- CORS origin allowlisting with credential support.
+- Zod validation on auth and vendor application payloads.
+- Vitest/Supertest API integration tests against PostgreSQL.
+
+### Authentication endpoints
+
+- `POST /api/v1/auth/register`
+- `POST /api/v1/auth/login`
+- `POST /api/v1/auth/refresh`
+- `POST /api/v1/auth/logout`
+- `GET /api/v1/auth/me`
+
+### Authorization endpoints
+
+- `GET /api/v1/account/me`
+- `GET /api/v1/account/:userId`
+- `POST /api/v1/vendor/applications`
+- `GET /api/v1/vendor/me`
+- `GET /api/v1/admin/vendors`
+- `POST /api/v1/admin/vendors/:vendorId/approve`
+
+### Automated test results
+
+`npm.cmd test` passed:
+
+- 1 test file passed.
+- 8 API integration tests passed.
+- Registration and duplicate-email checks passed.
+- Invalid credential checks passed.
+- Refresh rotation and consumed-token reuse checks passed.
+- Logout and revoked-session checks passed.
+- Authentication and account ownership checks passed.
+- Pending vendor restriction and admin approval checks passed.
+- Customer rejection of admin vendor approval passed.
+- Registration role injection did not change the created role to `ADMIN`.
+- Logout invalidates the associated access token immediately, not only the refresh token.
+
+### Final verification and remaining security work
+
+- `npm.cmd test`: passed, 1 test file and 8 tests.
+- `npm.cmd run typecheck`: passed for shared, web, and API workspaces.
+- `npm.cmd run build`: passed for shared, web, and API workspaces. The existing Vite `__dirname` and large-bundle warnings remain.
+- `npm.cmd run prisma:validate --workspace=@sajhabazaar/api`: passed.
+- Prisma migration status: up to date; no schema migration was needed for authentication.
+- `npm.cmd audit --omit=dev`: failed with 4 high-severity findings in Prisma CLI/config transitive dependencies (`deepmerge-ts` and `effect`); the suggested automatic fix requires a breaking Prisma major upgrade and was not applied.
+- Remaining auth hardening before production includes rate limiting, email verification/password recovery, administrator provisioning policy, refresh-token reuse family handling, and deployment-secret/origin configuration on Render and Vercel. No marketplace workflows were implemented.
 
 ## PostgreSQL and Prisma database foundation milestone
 
