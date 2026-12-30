@@ -33,8 +33,11 @@ Implemented API areas:
 - Account self-view and owner/admin account lookup under `/api/v1/account`.
 - Vendor applications, applicant status, approved vendor store profile updates, and store-media uploads under `/api/v1/vendor`.
 - Admin vendor application review and store profile administration under `/api/v1/admin/vendors`.
+- Vendor-owned product CRUD, image upload, variants, and inventory adjustments under `/api/v1/vendor/products`.
+- Public published/in-stock product catalog under `/api/v1/products`.
+- Public active category reads and admin category management under `/api/v1/categories` and `/api/v1/admin/categories`.
 
-Catalog, product, order, checkout, payment, and dispute APIs remain unimplemented.
+Order, checkout, payment, and dispute APIs remain unimplemented.
 
 ## Integration principles
 
@@ -44,7 +47,7 @@ Catalog, product, order, checkout, payment, and dispute APIs remain unimplemente
 - Preserve current page/component UX; API integration should replace mock data access rather than duplicate or redesign components.
 - Protect account/vendor/admin data with server-side authorization. Avoid returning vendor bank account details except to authorized vendor/admin views and the relevant order checkout/payment flow.
 - Store uploaded image objects outside PostgreSQL and persist URLs/metadata. Do not persist base64 uploads in local storage.
-- Current vendor logo/banner uploads use the ignored local `apps/api/uploads` directory for development. Production requires persistent Render storage or external object storage.
+- Current vendor and product image uploads use the ignored local `apps/api/uploads` directory for development. Production requires persistent Render storage or external object storage.
 
 ## Configuration and security
 

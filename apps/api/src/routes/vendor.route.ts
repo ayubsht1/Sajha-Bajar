@@ -1,7 +1,4 @@
 import crypto from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -9,6 +6,7 @@ import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../middleware/api-error.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { validateRequest } from '../middleware/validate-request.js';
+import { saveUploadedImage } from '../lib/media-storage.js';
 
 export const vendorRouter = Router();
 
@@ -232,36 +230,13 @@ vendorRouter.put(
     try {
       const vendor = await findApprovedOwnerVendor(req.auth!.userId);
       const contentType = req.get('content-type')?.split(';')[0].trim().toLowerCase();
-      const imageTypes: Record<string, string> = {
-        'image/jpeg': 'jpg',
-        'image/png': 'png',
-        'image/webp': 'webp',
-      };
-      const extension = contentType ? imageTypes[contentType] : undefined;
-      if (!extension || !Buffer.isBuffer(req.body) || req.body.length === 0) {
+      if (!Buffer.isBuffer(req.body)) {
         next(new ApiError(400, 'INVALID_IMAGE', 'Upload a non-empty PNG, JPEG, or WebP image.'));
         return;
       }
 
       const { kind } = res.locals.validatedRequest as z.infer<typeof mediaParamsSchema>;
-      const signatureMatches =
-        (contentType === 'image/png' &&
-          req.body.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) ||
-        (contentType === 'image/jpeg' &&
-          req.body.subarray(0, 3).equals(Buffer.from([255, 216, 255]))) ||
-        (contentType === 'image/webp' &&
-          req.body.toString('ascii', 0, 4) === 'RIFF' &&
-          req.body.toString('ascii', 8, 12) === 'WEBP');
-      if (!signatureMatches) {
-        next(new ApiError(400, 'INVALID_IMAGE', 'The uploaded file does not match its image content type.'));
-        return;
-      }
-
-      const fileName = `${vendor.id}-${kind}-${crypto.randomUUID()}.${extension}`;
-      const uploadDirectory = fileURLToPath(new URL('../../uploads/vendors/', import.meta.url));
-      await mkdir(uploadDirectory, { recursive: true });
-      await writeFile(path.join(uploadDirectory, fileName), req.body, { flag: 'wx' });
-      const fileUrl = `/uploads/vendors/${fileName}`;
+      const fileUrl = await saveUploadedImage(req.body, contentType, 'vendors', `${vendor.id}-${kind}`);
       const field = kind === 'logo' ? 'logoUrl' : 'bannerUrl';
       const updated = await prisma.vendor.update({
         where: { id: vendor.id, ownerId: req.auth!.userId },

@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler } from 'express';
+import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 import { ApiError } from './api-error.js';
 
@@ -31,6 +32,27 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
       },
     });
     return;
+  }
+
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === 'P2002') {
+      res.status(409).json({
+        error: {
+          code: 'CONFLICT',
+          message: 'A record with the provided unique value already exists.',
+        },
+      });
+      return;
+    }
+    if (error.code === 'P2003') {
+      res.status(400).json({
+        error: {
+          code: 'INVALID_REFERENCE',
+          message: 'A referenced record does not exist or cannot be used.',
+        },
+      });
+      return;
+    }
   }
 
   console.error('Unhandled API error', error);
