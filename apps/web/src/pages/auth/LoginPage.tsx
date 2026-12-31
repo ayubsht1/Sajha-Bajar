@@ -17,8 +17,9 @@ type LoginValues = z.infer<typeof loginSchema>;
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { login, quickLoginAsRole } = useAuthStore();
+  const { login } = useAuthStore();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const {
     register,
@@ -26,11 +27,14 @@ export function LoginPage() {
     formState: { errors },
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: 'aarav@sajhabazaar.com.np', password: 'password123' },
+    defaultValues: { email: '', password: '' },
   });
 
-  const onSubmit = (data: LoginValues) => {
-    const res = login(data.email, data.password);
+  const onSubmit = async (data: LoginValues) => {
+    setSubmitting(true);
+    setServerError(null);
+    const res = await login(data.email, data.password);
+    setSubmitting(false);
     if (!res.ok || !res.user) {
       setServerError(res.error || 'Sign in failed');
       return;
@@ -71,8 +75,8 @@ export function LoginPage() {
 
         {serverError && <p className="text-xs text-red-600">{serverError}</p>}
 
-        <Button type="submit" className="w-full">
-          Sign In
+        <Button type="submit" className="w-full" disabled={submitting}>
+          {submitting ? 'Signing in...' : 'Sign In'}
         </Button>
 
         <p className="text-center text-xs text-zinc-500 pt-1">
@@ -83,44 +87,6 @@ export function LoginPage() {
         </p>
       </form>
 
-      <div className="bg-white border border-zinc-200 rounded-xl p-5 space-y-3">
-        <p className="text-xs font-semibold text-zinc-700">Quick Demo Access</p>
-        <div className="grid grid-cols-1 gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              quickLoginAsRole('customer');
-              toast.success('Signed in as Customer (Aarav Shrestha)');
-              navigate('/account');
-            }}
-          >
-            Continue as Customer (Aarav)
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              quickLoginAsRole('vendor', 'vnd-1');
-              toast.success('Signed in as Vendor (Himalayan Loom Co.)');
-              navigate('/vendor');
-            }}
-          >
-            Continue as Vendor (Himalayan Loom)
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              quickLoginAsRole('admin');
-              toast.success('Signed in as Admin (Dipesh Karki)');
-              navigate('/admin');
-            }}
-          >
-            Continue as Admin (Dipesh Karki)
-          </Button>
-        </div>
-      </div>
     </div>
   );
 }

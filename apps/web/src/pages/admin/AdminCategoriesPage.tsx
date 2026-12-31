@@ -1,27 +1,34 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Trash2, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { Button } from '@/src/components/ui/Button';
 import { Input, Textarea } from '@/src/components/ui/Input';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 export function AdminCategoriesPage() {
-  const { categories, products, addCategory, deleteCategory } =
-    useMarketplaceStore();
+  const [categories, setCategories] = useState<any[]>([]);
+  useEffect(() => {
+    marketplaceService.getCategoriesAdmin().then(setCategories).catch(() => toast.error('Could not load categories.'));
+  }, []);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
 
-  const handleAdd = (e: React.FormEvent) => {
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    addCategory({
-      name,
-      description: description || 'Curated marketplace collection',
-      accentTone: 'bg-zinc-100 text-zinc-900',
-    });
-    setName('');
-    setDescription('');
-    toast.success('Category added');
+    try {
+      await marketplaceService.createCategory({
+        name,
+        description: description || 'Curated marketplace collection',
+        accentTone: 'bg-zinc-100 text-zinc-900',
+      });
+      setCategories(await marketplaceService.getCategoriesAdmin());
+      setName('');
+      setDescription('');
+      toast.success('Category added');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error?.message || 'Could not add category.');
+    }
   };
 
   return (
@@ -55,7 +62,7 @@ export function AdminCategoriesPage() {
 
       <div className="lg:col-span-8 bg-white border border-zinc-200 rounded-xl divide-y divide-zinc-100 overflow-hidden">
         {categories.map((cat) => {
-          const count = products.filter((p) => p.categoryId === cat.id).length;
+          const count = cat._count?.products ?? 0;
           return (
             <div
               key={cat.id}
@@ -69,9 +76,14 @@ export function AdminCategoriesPage() {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  deleteCategory(cat.id);
-                  toast.success(`Category "${cat.name}" removed`);
+                onClick={async () => {
+                  try {
+                    await marketplaceService.deleteCategory(cat.id);
+                    setCategories((rows) => rows.filter((row) => row.id !== cat.id));
+                    toast.success(`Category "${cat.name}" removed`);
+                  } catch (error: any) {
+                    toast.error(error?.response?.data?.error?.message || 'Could not remove category.');
+                  }
                 }}
                 className="p-1.5 text-zinc-400 hover:text-red-600 rounded-md hover:bg-red-50 shrink-0"
                 aria-label={`Delete ${cat.name}`}

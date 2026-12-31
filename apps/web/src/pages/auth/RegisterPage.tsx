@@ -12,7 +12,7 @@ const registerSchema = z.object({
   name: z.string().min(2, 'Full name is required'),
   email: z.string().email('Enter a valid email address'),
   phone: z.string().min(8, 'Enter a valid Nepalese mobile number'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  password: z.string().min(10, 'Password must be at least 10 characters').max(128),
 });
 
 type RegisterValues = z.infer<typeof registerSchema>;
@@ -21,6 +21,7 @@ export function RegisterPage() {
   const navigate = useNavigate();
   const { register: registerUser } = useAuthStore();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const {
     register,
@@ -30,8 +31,11 @@ export function RegisterPage() {
     resolver: zodResolver(registerSchema),
   });
 
-  const onSubmit = (data: RegisterValues) => {
-    const res = registerUser({ ...data, role: 'customer' });
+  const onSubmit = async (data: RegisterValues) => {
+    setSubmitting(true);
+    setServerError(null);
+    const res = await registerUser(data);
+    setSubmitting(false);
     if (!res.ok) {
       setServerError(res.error || 'Could not create account');
       return;
@@ -83,8 +87,8 @@ export function RegisterPage() {
 
         {serverError && <p className="text-xs text-red-600">{serverError}</p>}
 
-        <Button type="submit" className="w-full">
-          Create Account
+        <Button type="submit" className="w-full" disabled={submitting}>
+          {submitting ? 'Creating account...' : 'Create Account'}
         </Button>
 
         <p className="text-center text-xs text-zinc-500 pt-1">

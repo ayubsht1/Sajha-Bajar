@@ -1,17 +1,25 @@
 import { Link, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, ArrowRight } from 'lucide-react';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { formatDateTime, formatNPR } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/Button';
 import { EmptyState } from '@/src/components/ui/States';
-import { PaymentInstructions } from '@/src/components/shared/PaymentInstructions';
 import { OrderStatusBadge } from '@/src/components/shared/OrderStatusBadge';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 export function OrderConfirmationPage() {
   const { orderId } = useParams<{ orderId: string }>();
-  const { parentOrders, vendorOrders, submitPaymentReceipt } = useMarketplaceStore();
+  const [parentOrder, setParentOrder] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    if (!orderId) return;
+    marketplaceService.getCustomerOrder(orderId).then((order) => {
+      setParentOrder(order);
+      setLoading(false);
+    }).catch(() => setLoading(false));
+  }, [orderId]);
 
-  const parentOrder = parentOrders.find((po) => po.id === orderId);
+  if (loading) return <div className="max-w-4xl mx-auto px-4 py-16 text-sm text-zinc-500">Loading order...</div>;
   if (!parentOrder) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-16">
@@ -25,9 +33,7 @@ export function OrderConfirmationPage() {
     );
   }
 
-  const subOrders = vendorOrders.filter(
-    (vo) => vo.parentOrderId === parentOrder.id
-  );
+  const subOrders = parentOrder.vendorOrders ?? [];
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
@@ -81,7 +87,7 @@ export function OrderConfirmationPage() {
 
       {/* Per-vendor payment instructions & receipt submission */}
       <div className="space-y-6">
-        {subOrders.map((vo, idx) => (
+        {subOrders.map((vo: any, idx: number) => (
           <div key={vo.id} className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <div className="text-sm">
@@ -97,7 +103,7 @@ export function OrderConfirmationPage() {
             <div className="bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
               <span className="text-zinc-700">
                 {vo.items
-                  .map((i) => `${i.productName} × ${i.quantity}`)
+                  .map((i: any) => `${i.productName} × ${i.quantity}`)
                   .join(', ')}
               </span>
               <span className="font-mono tabular-nums text-zinc-600">
@@ -106,21 +112,9 @@ export function OrderConfirmationPage() {
               </span>
             </div>
 
-            <PaymentInstructions
-              vendorOrderId={vo.id}
-              vendorName={vo.vendorName}
-              amountPayable={vo.total}
-              bankDetails={vo.bankDetailsSnapshot}
-              paymentStatus={vo.paymentStatus}
-              paymentReceipt={vo.paymentReceipt}
-              allowUpload
-              onSubmitReceipt={(payload) =>
-                submitPaymentReceipt({
-                  vendorOrderId: vo.id,
-                  ...payload,
-                })
-              }
-            />
+            <div className="bg-white border border-zinc-200 rounded-xl px-4 py-3 text-xs text-zinc-600">
+              Payment proof upload is pending backend integration. Amount payable: <strong>{formatNPR(vo.total)}</strong>
+            </div>
           </div>
         ))}
       </div>

@@ -1,10 +1,18 @@
 import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { Building2, MapPin, Star } from 'lucide-react';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
+import { marketplaceService } from '@/src/services/marketplaceService';
+import type { Vendor } from '@/src/types';
 
 export function StoresPage() {
-  const { vendors, products } = useMarketplaceStore();
-  const activeVendors = vendors.filter((v) => v.status === 'Active');
+  const [activeVendors, setActiveVendors] = useState<Vendor[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    marketplaceService.listStores().then((rows) => {
+      setActiveVendors(rows);
+      setLoading(false);
+    }).catch(() => setLoading(false));
+  }, []);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
@@ -18,10 +26,9 @@ export function StoresPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {loading && <p className="text-sm text-zinc-500">Loading stores...</p>}
+        {!loading && activeVendors.length === 0 && <p className="text-sm text-zinc-500">No active stores found.</p>}
         {activeVendors.map((vendor) => {
-          const storeProducts = products.filter(
-            (p) => p.vendorId === vendor.id && p.status === 'Active'
-          );
           return (
             <Link
               key={vendor.id}
@@ -51,7 +58,7 @@ export function StoresPage() {
                   </div>
                 </div>
                 <span className="text-xs font-medium text-zinc-500 tabular-nums shrink-0">
-                  {storeProducts.length} items
+                  Verified store
                 </span>
               </div>
 
@@ -60,7 +67,7 @@ export function StoresPage() {
               <div className="pt-3 border-t border-zinc-100 flex items-center justify-between text-xs text-zinc-500">
                 <span className="inline-flex items-center gap-1.5">
                   <Building2 className="w-3.5 h-3.5 text-zinc-400" />
-                  {vendor.bankDetails.bankName}
+                  {vendor.tagline}
                 </span>
                 <span className="text-[#0F5132] font-medium">View Store →</span>
               </div>

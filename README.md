@@ -111,7 +111,7 @@ npm run dev:web
 npm run dev:api
 ```
 
-The web app uses port 3000 and the API defaults to port 4000. The API exposes health, authentication, vendor/store, product catalog, inventory, and category management endpoints. Frontend API integration and order/checkout/payment workflows remain unimplemented.
+The web app uses port 3000 and the API defaults to port 4000. Set `VITE_API_BASE_URL=http://localhost:4000/api/v1` in `apps/web/.env` when running the frontend against a separate local API origin. The frontend now uses the Axios API client for authentication, refresh, catalog/stores, cart, checkout, addresses, customer/vendor/admin order views, and supported vendor/admin management. Payment receipt, dispute, wishlist, and review workflows remain pending backend integration.
 
 ## Root scripts
 

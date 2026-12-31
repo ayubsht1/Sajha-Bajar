@@ -1,23 +1,53 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Check, Eye, X, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import type { OrderStatus, Vendor, VendorOrder } from '@/src/types';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { formatDateTime, formatNPR } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/Button';
 import { Input, Select, Textarea } from '@/src/components/ui/Input';
 import { DataTable, type Column } from '@/src/components/ui/DataTable';
 import { OrderStatusBadge } from '@/src/components/shared/OrderStatusBadge';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 export function VendorOrdersPage() {
   const { vendor } = useOutletContext<{ vendor: Vendor }>();
-  const {
-    vendorOrders,
-    approvePayment,
-    rejectPayment,
-    updateVendorOrderStatus,
-  } = useMarketplaceStore();
+  const [vendorOrders, setVendorOrders] = useState<VendorOrder[]>([]);
+  useEffect(() => {
+    marketplaceService.listVendorOrders().then((result) => {
+      setVendorOrders((result.items ?? []).map((row: any) => ({
+        id: row.id,
+        parentOrderId: row.parentOrderId,
+        vendorId: row.vendorId,
+        vendorName: vendor?.name ?? 'Store',
+        customerId: '',
+        customerName: row.parentOrder?.customerName ?? '',
+        customerEmail: '',
+        customerPhone: row.parentOrder?.customerPhone ?? '',
+        shippingAddress: row.parentOrder?.shippingAddress ?? {},
+        items: (row.items ?? []).map((item: any) => ({
+          productId: item.productId,
+          productName: item.productName,
+          productImage: item.productImage,
+          sku: item.sku,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          lineTotal: item.lineTotal,
+        })),
+        subtotal: row.subtotal,
+        shippingFee: row.shippingFee,
+        total: row.total,
+        commissionRate: row.commissionRate,
+        commissionAmount: row.commissionAmount,
+        paymentStatus: 'Awaiting Payment',
+        orderStatus: row.orderStatus === 'PENDING' ? 'Pending' : row.orderStatus === 'CONFIRMED' ? 'Confirmed' : row.orderStatus === 'PROCESSING' ? 'Processing' : row.orderStatus === 'SHIPPED' ? 'Shipped' : row.orderStatus === 'DELIVERED' ? 'Delivered' : 'Cancelled',
+        bankDetailsSnapshot: { bankName: '', accountHolderName: '', accountNumber: '', branchName: '' },
+        trackingNumber: row.trackingNumber ?? undefined,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      })));
+    }).catch(() => toast.error('Could not load vendor orders.'));
+  }, [vendor?.id, vendor?.name]);
 
   const [filterPayment, setFilterPayment] = useState<string>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
@@ -201,13 +231,24 @@ export function VendorOrdersPage() {
                     <Select
                       label="Update Order Status"
                       value={selectedOrder.orderStatus}
-                      onChange={(e) => {
-                        updateVendorOrderStatus(
-                          selectedOrder.id,
-                          e.target.value as OrderStatus,
-                          trackingDraft
-                        );
-                        toast.success(`Order status set to ${e.target.value}`);
+                      onChange={async (e) => {
+                        const statusMap: Record<string, string> = {
+                          Pending: 'PENDING',
+                          Confirmed: 'CONFIRMED',
+                          Processing: 'PROCESSING',
+                          Shipped: 'SHIPPED',
+                          Delivered: 'DELIVERED',
+                        };
+                        try {
+                          await marketplaceService.updateVendorOrderStatus(
+                            selectedOrder.id,
+                            statusMap[e.target.value],
+                            trackingDraft
+                          );
+                          toast.success(`Order status set to ${e.target.value}`);
+                        } catch (error: any) {
+                          toast.error(error?.response?.data?.error?.message || 'Could not update status.');
+                        }
                       }}
                     >
                       <option value="Pending">Pending</option>
@@ -215,7 +256,6 @@ export function VendorOrdersPage() {
                       <option value="Processing">Processing</option>
                       <option value="Shipped">Shipped</option>
                       <option value="Delivered">Delivered</option>
-                      <option value="Cancelled">Cancelled</option>
                     </Select>
                     <div className="flex items-end gap-2">
                       <div className="flex-1">
@@ -229,13 +269,21 @@ export function VendorOrdersPage() {
                       <Button
                         variant="outline"
                         size="md"
-                        onClick={() => {
-                          updateVendorOrderStatus(
-                            selectedOrder.id,
-                            selectedOrder.orderStatus,
-                            trackingDraft
-                          );
-                          toast.success('Tracking number saved');
+                        onClick={async () => {
+                          const statusMap: Record<string, string> = {
+                            Pending: 'PENDING', Confirmed: 'CONFIRMED', Processing: 'PROCESSING',
+                            Shipped: 'SHIPPED', Delivered: 'DELIVERED',
+                          };
+                          try {
+                            await marketplaceService.updateVendorOrderStatus(
+                              selectedOrder.id,
+                              statusMap[selectedOrder.orderStatus] ?? 'CONFIRMED',
+                              trackingDraft
+                            );
+                            toast.success('Tracking number saved');
+                          } catch (error: any) {
+                            toast.error(error?.response?.data?.error?.message || 'Could not save tracking.');
+                          }
                         }}
                       >
                         Save
@@ -277,44 +325,7 @@ export function VendorOrdersPage() {
                         )}
                       </div>
 
-                      {selectedOrder.paymentStatus !== 'Verified' && (
-                        <div className="space-y-3 pt-2">
-                          <Button
-                            className="w-full"
-                            onClick={() => {
-                              approvePayment(selectedOrder.id, vendor.name);
-                              toast.success('Payment verified and order confirmed');
-                            }}
-                          >
-                            <Check className="w-4 h-4" />
-                            <span>Approve &amp; Verify Payment</span>
-                          </Button>
-
-                          <Textarea
-                            label="Rejection Reason (if rejecting)"
-                            rows={2}
-                            placeholder="e.g. Amount mismatch or reference number not found on statement"
-                            value={rejectReason}
-                            onChange={(e) => setRejectReason(e.target.value)}
-                          />
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            className="w-full"
-                            onClick={() => {
-                              if (!rejectReason.trim()) {
-                                toast.error('Please enter a reason before rejecting.');
-                                return;
-                              }
-                              rejectPayment(selectedOrder.id, rejectReason);
-                              toast.success('Payment receipt rejected');
-                            }}
-                          >
-                            <XCircle className="w-4 h-4" />
-                            <span>Reject Receipt</span>
-                          </Button>
-                        </div>
-                      )}
+                      <div className="text-xs text-zinc-500">Payment receipt management is pending backend integration.</div>
                     </div>
                   ) : (
                     <div className="p-8 text-center border border-dashed border-zinc-200 rounded-xl bg-zinc-50 text-xs text-zinc-500">

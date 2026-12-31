@@ -1,79 +1,111 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { CartItem } from '@/src/types';
+import { marketplaceService } from '@/src/services/marketplaceService';
+import { getApiErrorMessage } from '@/src/services/api';
 
 interface CartState {
   items: CartItem[];
   wishlistIds: string[];
   isDrawerOpen: boolean;
+  loading: boolean;
+  serverCart: any | null;
   openDrawer: () => void;
   closeDrawer: () => void;
-  addItem: (item: CartItem) => void;
-  updateQuantity: (productId: string, quantity: number) => void;
-  removeItem: (productId: string) => void;
-  clearCart: () => void;
+  refreshCart: () => Promise<boolean>;
+  addItem: (item: CartItem) => Promise<boolean>;
+  updateQuantity: (itemId: string, quantity: number) => Promise<boolean>;
+  removeItem: (itemId: string) => Promise<boolean>;
+  clearCart: () => Promise<void>;
   toggleWishlist: (productId: string) => boolean;
+}
+
+function mapServerCart(state: any) {
+  const items: CartItem[] = [];
+  for (const vendor of state.vendors ?? []) {
+    for (const item of vendor.items ?? []) {
+      items.push({
+        id: item.id,
+        productId: item.productId,
+        vendorId: vendor.vendorId,
+        variantId: item.variantId ?? undefined,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+      });
+    }
+  }
+  return items;
 }
 
 export const useCartStore = create<CartState>()(
   persist(
     (set, get) => ({
-      items: [
-        {
-          productId: 'prd-2',
-          vendorId: 'vnd-2',
-          quantity: 1,
-          unitPrice: 9450,
-        },
-        {
-          productId: 'prd-3',
-          vendorId: 'vnd-3',
-          quantity: 1,
-          unitPrice: 4650,
-        },
-      ],
-      wishlistIds: ['prd-1', 'prd-5'],
+      items: [],
+      wishlistIds: [],
       isDrawerOpen: false,
+      loading: false,
+      serverCart: null,
 
       openDrawer: () => set({ isDrawerOpen: true }),
       closeDrawer: () => set({ isDrawerOpen: false }),
 
-      addItem: (incoming) => {
-        set((state) => {
-          const existing = state.items.find((i) => i.productId === incoming.productId);
-          if (existing) {
-            return {
-              items: state.items.map((i) =>
-                i.productId === incoming.productId
-                  ? { ...i, quantity: i.quantity + incoming.quantity }
-                  : i
-              ),
-            };
-          }
-          return { items: [...state.items, incoming] };
-        });
+      refreshCart: async () => {
+        set({ loading: true });
+        try {
+          const cart = await marketplaceService.getCart();
+          set({ items: mapServerCart(cart), serverCart: cart, loading: false });
+          return true;
+        } catch {
+          set({ loading: false });
+          return false;
+        }
       },
 
-      updateQuantity: (productId, quantity) => {
-        set((state) => {
-          if (quantity <= 0) {
-            return { items: state.items.filter((i) => i.productId !== productId) };
-          }
-          return {
-            items: state.items.map((i) =>
-              i.productId === productId ? { ...i, quantity } : i
-            ),
-          };
-        });
+      addItem: async (incoming) => {
+        set({ loading: true });
+        try {
+          const cart = await marketplaceService.addCartItem(incoming.productId, incoming.quantity, incoming.variantId);
+          set({ items: mapServerCart(cart), serverCart: cart, loading: false, isDrawerOpen: true });
+          return true;
+        } catch (error) {
+          set({ loading: false });
+          throw new Error(getApiErrorMessage(error));
+        }
       },
 
-      removeItem: (productId) => {
-        set((state) => ({
-          items: state.items.filter((i) => i.productId !== productId),
-        }));
+      updateQuantity: async (itemId, quantity) => {
+        set({ loading: true });
+        try {
+          const cart = await marketplaceService.updateCartItem(itemId, quantity);
+          set({ items: mapServerCart(cart), serverCart: cart, loading: false });
+          return true;
+        } catch {
+          set({ loading: false });
+          return false;
+        }
       },
 
-      clearCart: () => set({ items: [] }),
+      removeItem: async (itemId) => {
+        set({ loading: true });
+        try {
+          await marketplaceService.removeCartItem(itemId);
+          await get().refreshCart();
+          set({ loading: false });
+          return true;
+        } catch {
+          set({ loading: false });
+          return false;
+        }
+      },
+
+      clearCart: async () => {
+        try {
+          await marketplaceService.clearCart();
+        } catch {
+          // The server cart may already be empty after checkout.
+        }
+        set({ items: [], serverCart: null });
+      },
 
       toggleWishlist: (productId) => {
         const exists = get().wishlistIds.includes(productId);
@@ -87,10 +119,7 @@ export const useCartStore = create<CartState>()(
     }),
     {
       name: 'sajhabazaar-cart-v1',
-      partialize: (state) => ({
-        items: state.items,
-        wishlistIds: state.wishlistIds,
-      }),
+      partialize: (state) => ({ wishlistIds: state.wishlistIds }),
     }
   )
 );

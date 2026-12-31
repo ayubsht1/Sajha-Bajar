@@ -1,14 +1,37 @@
 import { toast } from 'sonner';
+import { useEffect, useState } from 'react';
 import type { Vendor } from '@/src/types';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { formatDate } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/Button';
 import { DataTable, type Column } from '@/src/components/ui/DataTable';
 import { OrderStatusBadge } from '@/src/components/shared/OrderStatusBadge';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 export function AdminVendorsPage() {
-  const { vendors, products, updateVendorStatus, updateVendorCommission } =
-    useMarketplaceStore();
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  useEffect(() => {
+    marketplaceService.listAdminVendors().then((rows: any[]) => {
+      setVendors(rows.map((row) => ({
+        id: row.id,
+        ownerId: row.ownerId,
+        slug: row.slug ?? '',
+        name: row.name,
+        tagline: '',
+        description: '',
+        city: row.city,
+        logoInitials: row.name?.slice(0, 2).toUpperCase(),
+        email: row.email,
+        phone: '',
+        status: row.status === 'ACTIVE' ? 'Active' : row.status === 'SUSPENDED' ? 'Suspended' : 'Pending Approval',
+        rating: 0,
+        reviewCount: 0,
+        joinedDate: row.createdAt,
+        featured: false,
+        commissionRate: 0,
+        bankDetails: { bankName: '', accountHolderName: '', accountNumber: '', branchName: '' },
+      })));
+    }).catch(() => toast.error('Could not load vendor applications.'));
+  }, []);
 
   const columns: Column<Vendor>[] = [
     {
@@ -39,7 +62,7 @@ export function AdminVendorsPage() {
       align: 'right',
       render: (r) => (
         <span className="font-mono tabular-nums text-xs">
-          {products.filter((p) => p.vendorId === r.id).length}
+          —
         </span>
       ),
     },
@@ -54,9 +77,7 @@ export function AdminVendorsPage() {
           max={40}
           step={0.5}
           value={r.commissionRate}
-          onChange={(e) => {
-            updateVendorCommission(r.id, Math.max(0, Number(e.target.value) || 0));
-          }}
+          readOnly
           className="w-16 h-8 px-2 text-right font-mono tabular-nums text-xs border border-zinc-200 rounded-md bg-white focus:outline-none focus:border-[#0F5132]"
           aria-label={`Commission rate for ${r.name}`}
         />
@@ -74,27 +95,39 @@ export function AdminVendorsPage() {
       render: (r) => (
         <div className="inline-flex items-center gap-2">
           {r.status !== 'Active' && (
+            <>
             <Button
               size="sm"
-              onClick={() => {
-                updateVendorStatus(r.id, 'Active');
-                toast.success(`${r.name} approved and live`);
+              onClick={async () => {
+                try {
+                  await marketplaceService.approveVendor(r.id);
+                  setVendors((rows) => rows.map((row) => row.id === r.id ? { ...row, status: 'Active' } : row));
+                  toast.success(`${r.name} approved and live`);
+                } catch (error: any) {
+                  toast.error(error?.response?.data?.error?.message || 'Could not approve vendor.');
+                }
               }}
             >
               Approve
             </Button>
-          )}
-          {r.status === 'Active' && (
             <Button
               variant="outline"
               size="sm"
-              onClick={() => {
-                updateVendorStatus(r.id, 'Suspended');
-                toast.success(`${r.name} suspended`);
+              onClick={async () => {
+                const reason = window.prompt('Rejection reason');
+                if (!reason || reason.trim().length < 5) return;
+                try {
+                  await marketplaceService.rejectVendor(r.id, reason.trim());
+                  setVendors((rows) => rows.map((row) => row.id === r.id ? { ...row, status: 'Suspended' } : row));
+                  toast.success(`${r.name} application rejected`);
+                } catch (error: any) {
+                  toast.error(error?.response?.data?.error?.message || 'Could not reject vendor.');
+                }
               }}
             >
-              Suspend
+              Reject
             </Button>
+            </>
           )}
         </div>
       ),

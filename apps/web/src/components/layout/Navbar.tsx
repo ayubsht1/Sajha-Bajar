@@ -24,7 +24,7 @@ export function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [dismissAnnouncement, setDismissAnnouncement] = useState(false);
 
-  const { currentUser, isAuthenticated, logout, quickLoginAsRole } = useAuthStore();
+  const { currentUser, isAuthenticated, logout } = useAuthStore();
   const { items, openDrawer } = useCartStore();
   const { settings } = useMarketplaceStore();
   const cartCount = items.reduce((sum, i) => sum + i.quantity, 0);
@@ -180,30 +180,26 @@ export function Navbar() {
                         <p className="px-4 py-1 text-[11px] font-medium text-zinc-400">
                           Workspaces
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            quickLoginAsRole('vendor', 'vnd-1');
-                            setAccountMenuOpen(false);
-                            navigate('/vendor');
-                          }}
-                          className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-zinc-700 hover:bg-[#F7F6F3] text-left"
-                        >
-                          <Store className="w-4 h-4 text-[#0E4429]" />
-                          <span>Vendor Dashboard</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            quickLoginAsRole('admin');
-                            setAccountMenuOpen(false);
-                            navigate('/admin');
-                          }}
-                          className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-zinc-700 hover:bg-[#F7F6F3] text-left"
-                        >
-                          <ShieldCheck className="w-4 h-4 text-zinc-600" />
-                          <span>Admin Console</span>
-                        </button>
+                        {currentUser.role === 'vendor' && (
+                          <Link
+                            to="/vendor"
+                            onClick={() => setAccountMenuOpen(false)}
+                            className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-zinc-700 hover:bg-[#F7F6F3] text-left"
+                          >
+                            <Store className="w-4 h-4 text-[#0E4429]" />
+                            <span>Vendor Dashboard</span>
+                          </Link>
+                        )}
+                        {currentUser.role === 'admin' && (
+                          <Link
+                            to="/admin"
+                            onClick={() => setAccountMenuOpen(false)}
+                            className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-zinc-700 hover:bg-[#F7F6F3] text-left"
+                          >
+                            <ShieldCheck className="w-4 h-4 text-zinc-600" />
+                            <span>Admin Console</span>
+                          </Link>
+                        )}
                       </div>
                       <div className="pt-1 border-t border-zinc-100">
                         <button
@@ -313,7 +309,6 @@ export function Navbar() {
             <Link
               to="/vendor"
               onClick={() => {
-                quickLoginAsRole('vendor', 'vnd-1');
                 setMobileMenuOpen(false);
               }}
               className="py-2.5 text-[#0E4429]"
@@ -323,7 +318,6 @@ export function Navbar() {
             <Link
               to="/admin"
               onClick={() => {
-                quickLoginAsRole('admin');
                 setMobileMenuOpen(false);
               }}
               className="py-2.5"

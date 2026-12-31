@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Building2,
@@ -21,21 +21,47 @@ import { Input, Textarea } from '@/src/components/ui/Input';
 import { EmptyState } from '@/src/components/ui/States';
 import { ProductGrid } from '@/src/components/shared/ProductGrid';
 import { ProductMedia } from '@/src/components/shared/ProductMedia';
+import { marketplaceService } from '@/src/services/marketplaceService';
+import type { Product } from '@/src/types';
 
 export function ProductDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { products, vendors, categories, reviews, addReview } = useMarketplaceStore();
+  const { reviews, addReview } = useMarketplaceStore();
   const { addItem, openDrawer, wishlistIds, toggleWishlist } = useCartStore();
   const { currentUser, isAuthenticated } = useAuthStore();
 
-  const product = products.find((p) => p.slug === slug || p.id === slug);
+  const [product, setProduct] = useState<Product | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [selectedVariantId, setSelectedVariantId] = useState<string | undefined>();
+  const [related, setRelated] = useState<Product[]>([]);
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [quantity, setQuantity] = useState(1);
+
+  useEffect(() => {
+    if (!slug) return;
+    setLoading(true);
+    marketplaceService.getProductBySlug(slug).then(async (item) => {
+      setProduct(item);
+      setSelectedVariantId(item?.variants?.[0]?.id);
+      if (item) {
+        const relatedResult = await marketplaceService.listProducts({
+          categoryId: item.categoryId,
+          pageSize: 4,
+        });
+        setRelated(relatedResult.items.filter((candidate) => candidate.id !== item.id).slice(0, 3));
+      }
+      setLoading(false);
+    }).catch(() => setLoading(false));
+  }, [slug]);
 
   // Review form state
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewTitle, setReviewTitle] = useState('');
   const [reviewComment, setReviewComment] = useState('');
+
+  if (loading) {
+    return <div className="max-w-4xl mx-auto px-4 py-16 text-sm text-zinc-500">Loading product...</div>;
+  }
 
   if (!product) {
     return (
@@ -50,32 +76,29 @@ export function ProductDetailPage() {
     );
   }
 
-  const vendor = vendors.find((v) => v.id === product.vendorId);
-  const category = categories.find((c) => c.id === product.categoryId);
+  const category = product.categoryName ? { id: product.categoryId, name: product.categoryName } : null;
   const productReviews = reviews.filter((r) => r.productId === product.id);
-  const related = products
-    .filter(
-      (p) =>
-        p.id !== product.id &&
-        p.status === 'Active' &&
-        (p.categoryId === product.categoryId || p.vendorId === product.vendorId)
-    )
-    .slice(0, 3);
   const isWishlisted = wishlistIds.includes(product.id);
+  const selectedVariant = product.variants?.find((variant) => variant.id === selectedVariantId);
+  const availableStock = selectedVariant?.stock ?? product.stock;
 
   const handleAddToCart = () => {
-    if (product.stock <= 0) {
+    const selectedVariant = product.variants?.find((variant) => variant.id === selectedVariantId);
+    const availableStock = selectedVariant?.stock ?? product.stock;
+    if (availableStock <= 0) {
       toast.error('This product is out of stock');
       return;
     }
-    addItem({
+    void addItem({
       productId: product.id,
       vendorId: product.vendorId,
+      variantId: selectedVariantId,
       quantity,
       unitPrice: product.price,
-    });
-    toast.success(`Added ${quantity} × ${product.name} to bag`);
-    openDrawer();
+    }).then(() => {
+      toast.success(`Added ${quantity} × ${product.name} to bag`);
+      openDrawer();
+    }).catch((error) => toast.error(error.message));
   };
 
   const handleReviewSubmit = (e: React.FormEvent) => {
@@ -182,10 +205,10 @@ export function ProductDetailPage() {
               <span className="text-zinc-400">·</span>
               <span
                 className={
-                  product.stock > 0 ? 'text-emerald-700 font-medium' : 'text-red-600 font-medium'
+                  availableStock > 0 ? 'text-emerald-700 font-medium' : 'text-red-600 font-medium'
                 }
               >
-                {product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}
+                {availableStock > 0 ? `${availableStock} in stock` : 'Out of stock'}
               </span>
             </div>
           </div>
@@ -214,6 +237,26 @@ export function ProductDetailPage() {
             </ul>
           )}
 
+          {product.variants && product.variants.length > 0 && (
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-zinc-600">Select variant</label>
+              <select
+                value={selectedVariantId ?? ''}
+                onChange={(event) => {
+                  setSelectedVariantId(event.target.value);
+                  setQuantity(1);
+                }}
+                className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+              >
+                {product.variants.map((variant) => (
+                  <option key={variant.id} value={variant.id}>
+                    {Object.entries(variant.attributes).map(([key, value]) => `${key}: ${value}`).join(', ')} — {formatNPR(variant.price)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* Quantity & Actions */}
           <div className="space-y-3 pt-2">
             <div className="flex items-center gap-3">
@@ -232,7 +275,7 @@ export function ProductDetailPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    setQuantity((q) => Math.min(Math.max(1, product.stock), q + 1))
+                    setQuantity((q) => Math.min(Math.max(1, availableStock), q + 1))
                   }
                   className="w-10 h-full flex items-center justify-center text-zinc-600 hover:bg-zinc-100 rounded-r-lg"
                   aria-label="Increase quantity"
@@ -244,7 +287,7 @@ export function ProductDetailPage() {
               <Button
                 className="flex-1"
                 size="lg"
-                disabled={product.stock <= 0}
+                disabled={availableStock <= 0}
                 onClick={handleAddToCart}
               >
                 <ShoppingBag className="w-4 h-4" />
@@ -269,27 +312,27 @@ export function ProductDetailPage() {
           </div>
 
           {/* Vendor & Payment Info Box */}
-          {vendor && (
+          {product.vendorName && (
             <div className="bg-white border border-zinc-200 rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <Link
-                  to={`/stores/${vendor.slug}`}
+                  to={`/stores/${product.vendorSlug || product.vendorId}`}
                   className="flex items-center gap-3 group min-w-0"
                 >
                   <div className="w-10 h-10 rounded-lg bg-[#0F5132]/10 text-[#0F5132] font-bold text-xs font-display flex items-center justify-center shrink-0">
-                    {vendor.logoInitials}
+                    {product.vendorName.slice(0, 2).toUpperCase()}
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-zinc-900 group-hover:text-[#0F5132] truncate">
-                      {vendor.name}
+                      {product.vendorName}
                     </p>
                     <p className="text-xs text-zinc-500">
-                      {vendor.city} · {vendor.rating.toFixed(1)} rating
+                      Verified store
                     </p>
                   </div>
                 </Link>
                 <Link
-                  to={`/stores/${vendor.slug}`}
+                  to={`/stores/${product.vendorSlug || product.vendorId}`}
                   className="text-xs font-medium text-[#0F5132] hover:underline whitespace-nowrap shrink-0"
                 >
                   Visit store
@@ -298,7 +341,7 @@ export function ProductDetailPage() {
               <div className="pt-3 border-t border-zinc-100 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-zinc-600">
                 <div className="flex items-center gap-1.5">
                   <Building2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                  <span className="truncate">{vendor.bankDetails.bankName}</span>
+                  <span className="truncate">Marketplace vendor</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-[#0F5132] shrink-0" />

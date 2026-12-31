@@ -1,13 +1,26 @@
 import { Link, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { Building2, Mail, MapPin, Phone, Star } from 'lucide-react';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { ProductGrid } from '@/src/components/shared/ProductGrid';
 import { EmptyState } from '@/src/components/ui/States';
+import { marketplaceService } from '@/src/services/marketplaceService';
+import type { Product, Vendor } from '@/src/types';
 
 export function StoreDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { vendors, products } = useMarketplaceStore();
-  const vendor = vendors.find((v) => v.slug === slug || v.id === slug);
+  const [vendor, setVendor] = useState<Vendor | null>(null);
+  const [storeProducts, setStoreProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    if (!slug) return;
+    marketplaceService.getStoreBySlug(slug).then((result) => {
+      setVendor(result?.vendor ?? null);
+      setStoreProducts(result?.products ?? []);
+      setLoading(false);
+    }).catch(() => setLoading(false));
+  }, [slug]);
+
+  if (loading) return <div className="max-w-4xl mx-auto px-4 py-16 text-sm text-zinc-500">Loading store...</div>;
 
   if (!vendor) {
     return (
@@ -22,9 +35,6 @@ export function StoreDetailPage() {
     );
   }
 
-  const storeProducts = products.filter(
-    (p) => p.vendorId === vendor.id && p.status === 'Active'
-  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
@@ -72,8 +82,8 @@ export function StoreDetailPage() {
             <Building2 className="w-3.5 h-3.5 text-[#0F5132]" />
             Direct Transfer Account
           </p>
-          <p className="text-zinc-700">{vendor.bankDetails.bankName}</p>
-          <p className="text-zinc-500">{vendor.bankDetails.branchName}</p>
+          <p className="text-zinc-700">{vendor.tagline}</p>
+          <p className="text-zinc-500">{vendor.city}, Nepal</p>
           <p className="text-zinc-500 pt-1">Full account &amp; QR shown at checkout</p>
         </div>
       </div>

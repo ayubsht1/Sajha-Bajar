@@ -7,13 +7,14 @@ import { Building2, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCartStore } from '@/src/store/useCartStore';
 import { useAuthStore } from '@/src/store/useAuthStore';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
+import type { Address } from '@/src/types';
 import { NEPAL_PROVINCES } from '@/src/data/mockData';
 import { formatNPR } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/Button';
 import { Input, Select, Textarea } from '@/src/components/ui/Input';
 import { EmptyState } from '@/src/components/ui/States';
 import { CheckoutSummary } from '@/src/components/shared/CheckoutSummary';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 const checkoutSchema = z.object({
   fullName: z.string().min(2, 'Full name is required'),
@@ -32,14 +33,29 @@ type CheckoutValues = z.infer<typeof checkoutSchema>;
 
 export function CheckoutPage() {
   const navigate = useNavigate();
-  const { items, clearCart } = useCartStore();
+  const { items, serverCart, refreshCart, clearCart } = useCartStore();
   const { currentUser } = useAuthStore();
-  const { addresses, vendors, products, settings, placeMultiVendorOrder } =
-    useMarketplaceStore();
-
-  const userAddresses = currentUser
-    ? addresses.filter((a) => a.userId === currentUser.id)
-    : [];
+  const [userAddresses, setUserAddresses] = useState<Address[]>([]);
+  useEffect(() => {
+    void refreshCart();
+    if (currentUser) {
+      marketplaceService.listAddresses().then((rows: any[]) => {
+        setUserAddresses(rows.map((row) => ({
+          id: row.id,
+          userId: row.userId,
+          label: row.label,
+          fullName: row.fullName,
+          phone: row.phone,
+          province: row.province,
+          district: row.district,
+          city: row.city,
+          streetAddress: row.streetAddress,
+          postalCode: row.postalCode ?? undefined,
+          isDefault: row.isDefault,
+        })));
+      }).catch(() => undefined);
+    }
+  }, [currentUser, refreshCart]);
   const defaultAddress =
     userAddresses.find((a) => a.isDefault) || userAddresses[0];
 
@@ -96,49 +112,33 @@ export function CheckoutPage() {
     );
   }
 
-  // Unique vendors in cart to preview manual payment instructions
-  const vendorIds = Array.from(new Set(items.map((i) => i.vendorId)));
-  const vendorPreviews = vendorIds
-    .map((id) => {
-      const vendor = vendors.find((v) => v.id === id);
-      if (!vendor) return null;
-      const subtotal = items
-        .filter((i) => i.vendorId === id)
-        .reduce((sum, ci) => {
-          const p = products.find((x) => x.id === ci.productId);
-          return sum + (p?.price ?? ci.unitPrice) * ci.quantity;
-        }, 0);
-      const shipping =
-        subtotal >= settings.freeShippingThreshold ? 0 : settings.defaultShippingFee;
-      return { vendor, payable: subtotal + shipping };
-    })
-    .filter(Boolean) as { vendor: (typeof vendors)[number]; payable: number }[];
-
   const onSubmit = async (data: CheckoutValues) => {
     setSubmitting(true);
-    await new Promise((r) => setTimeout(r, 350));
-    const parentOrder = placeMultiVendorOrder({
-      customerId: currentUser?.id || 'guest',
-      customerName: data.fullName,
-      customerEmail: data.email,
-      customerPhone: data.phone,
-      shippingAddress: {
-        label: data.label || 'Delivery',
-        fullName: data.fullName,
-        phone: data.phone,
-        province: data.province,
-        district: data.district,
-        city: data.city,
-        streetAddress: data.streetAddress,
-        postalCode: data.postalCode,
-      },
-      items,
-      notes: data.notes,
-    });
-    clearCart();
-    setSubmitting(false);
-    toast.success(`Order ${parentOrder.id} placed. Complete bank transfers below.`);
-    navigate(`/order-confirmation/${parentOrder.id}`);
+    try {
+      let addressId = selectedAddressId;
+      if (selectedAddressId === 'new') {
+        const created = await marketplaceService.createAddress({
+          label: data.label || 'Delivery',
+          fullName: data.fullName,
+          phone: data.phone,
+          province: data.province,
+          district: data.district,
+          city: data.city,
+          streetAddress: data.streetAddress,
+          postalCode: data.postalCode,
+          isDefault: true,
+        });
+        addressId = created.id;
+      }
+      const parentOrder = await marketplaceService.checkout(addressId, data.notes);
+      await clearCart();
+      toast.success(`Order ${parentOrder.orderNumber} placed.`);
+      navigate(`/order-confirmation/${parentOrder.id}`);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error?.message || 'Could not place the order.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -288,19 +288,17 @@ export function CheckoutPage() {
             </div>
 
             <div className="divide-y divide-zinc-100 border border-zinc-200 rounded-lg overflow-hidden">
-              {vendorPreviews.map(({ vendor, payable }) => (
+              {(serverCart?.vendors ?? []).map((vendor: any) => (
                 <div
-                  key={vendor.id}
+                  key={vendor.vendorId}
                   className="p-3.5 flex flex-wrap items-center justify-between gap-3 bg-zinc-50/60"
                 >
                   <div className="text-xs">
-                    <p className="font-semibold text-zinc-900">{vendor.name}</p>
-                    <p className="text-zinc-500">
-                      {vendor.bankDetails.bankName} · {vendor.bankDetails.branchName}
-                    </p>
+                    <p className="font-semibold text-zinc-900">{vendor.vendorName}</p>
+                    <p className="text-zinc-500">Payment instructions appear after checkout</p>
                   </div>
                   <p className="text-sm font-semibold font-mono tabular-nums text-zinc-900">
-                    {formatNPR(payable)}
+                    {formatNPR(vendor.total)}
                   </p>
                 </div>
               ))}
@@ -317,7 +315,7 @@ export function CheckoutPage() {
 
         {/* Summary & Place Order */}
         <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
-          <CheckoutSummary items={items} />
+          <CheckoutSummary items={items} serverCart={serverCart} />
           <Button type="submit" size="lg" className="w-full" loading={submitting}>
             Place Order &amp; View Bank Details
           </Button>

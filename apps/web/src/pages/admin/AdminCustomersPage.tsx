@@ -1,17 +1,30 @@
 import { toast } from 'sonner';
+import { useEffect, useState } from 'react';
 import type { User } from '@/src/types';
-import { useAuthStore } from '@/src/store/useAuthStore';
 import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { formatDate, formatNPR } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/Button';
 import { DataTable, type Column } from '@/src/components/ui/DataTable';
 import { OrderStatusBadge } from '@/src/components/shared/OrderStatusBadge';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 export function AdminCustomersPage() {
-  const { users, toggleUserStatus } = useAuthStore();
   const { vendorOrders } = useMarketplaceStore();
+  const [customers, setCustomers] = useState<User[]>([]);
 
-  const customers = users.filter((u) => u.role === 'customer');
+  useEffect(() => {
+    marketplaceService.listAdminCustomers().then((rows: any[]) => {
+      setCustomers(rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        phone: row.phone,
+        role: 'customer',
+        status: row.status === 'ACTIVE' ? 'Active' : 'Suspended',
+        joinedDate: row.createdAt?.slice(0, 10) ?? '',
+      })));
+    }).catch(() => toast.error('Could not load customers.'));
+  }, []);
 
   const columns: Column<User>[] = [
     {
@@ -68,11 +81,21 @@ export function AdminCustomersPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => {
-            toggleUserStatus(r.id);
-            toast.success(
-              `${r.name} ${r.status === 'Active' ? 'suspended' : 'reactivated'}`
-            );
+          onClick={async () => {
+            try {
+              await marketplaceService.updateAdminCustomerStatus(
+                r.id,
+                r.status === 'Active' ? 'SUSPENDED' : 'ACTIVE'
+              );
+              setCustomers((rows) => rows.map((row) =>
+                row.id === r.id
+                  ? { ...row, status: r.status === 'Active' ? 'Suspended' : 'Active' }
+                  : row
+              ));
+              toast.success(`${r.name} ${r.status === 'Active' ? 'suspended' : 'reactivated'}`);
+            } catch {
+              toast.error('Could not update customer status.');
+            }
           }}
         >
           {r.status === 'Active' ? 'Suspend' : 'Activate'}

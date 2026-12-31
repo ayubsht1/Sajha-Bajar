@@ -1,8 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, Plus, Star } from 'lucide-react';
 import { toast } from 'sonner';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { useCartStore } from '@/src/store/useCartStore';
 import { HERO_IMAGE } from '@/src/data/mockData';
 import { formatNPR } from '@/src/lib/utils';
@@ -10,18 +9,26 @@ import { ProductCard } from '@/src/components/shared/ProductCard';
 import { ProductMedia } from '@/src/components/shared/ProductMedia';
 import { SearchBar } from '@/src/components/shared/SearchBar';
 import { Button } from '@/src/components/ui/Button';
+import { marketplaceService } from '@/src/services/marketplaceService';
+import type { Category, Product, Vendor } from '@/src/types';
 
 export function HomePage() {
-  const { products, categories, vendors } = useMarketplaceStore();
   const { addItem, openDrawer } = useCartStore();
   const [shelfTab, setShelfTab] = useState<'bestsellers' | 'trending' | 'newest'>('bestsellers');
-
-  const activeVendorIds = new Set(
-    vendors.filter((v) => v.status === 'Active').map((v) => v.id)
-  );
-  const activeProducts = products.filter(
-    (p) => p.status === 'Active' && activeVendorIds.has(p.vendorId)
-  );
+  const [activeProducts, setActiveProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  useEffect(() => {
+    Promise.all([
+      marketplaceService.listProducts({ pageSize: 24 }),
+      marketplaceService.listCategories(),
+      marketplaceService.listStores(),
+    ]).then(([catalog, categoryRows, vendorRows]) => {
+      setActiveProducts(catalog.items);
+      setCategories(categoryRows);
+      setVendors(vendorRows);
+    }).catch(() => undefined);
+  }, []);
 
   // Featured hero product spotlight (asymmetric feature)
   const spotlightProduct =
@@ -317,14 +324,15 @@ export function HomePage() {
                   <Button
                     size="sm"
                     onClick={() => {
-                      addItem({
+                      void addItem({
                         productId: spotlightProduct.id,
                         vendorId: spotlightProduct.vendorId,
                         quantity: 1,
                         unitPrice: spotlightProduct.price,
-                      });
-                      toast.success(`${spotlightProduct.name} added to bag`);
-                      openDrawer();
+                      }).then(() => {
+                        toast.success(`${spotlightProduct.name} added to bag`);
+                        openDrawer();
+                      }).catch((error) => toast.error(error.message));
                     }}
                   >
                     <Plus className="w-3.5 h-3.5" />

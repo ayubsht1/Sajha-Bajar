@@ -1,22 +1,31 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { Button } from '@/src/components/ui/Button';
 import { Input } from '@/src/components/ui/Input';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 export function AdminSettingsPage() {
-  const { settings, updateSettings } = useMarketplaceStore();
+  const { settings } = useMarketplaceStore();
   const [form, setForm] = useState(settings);
+  useEffect(() => {
+    marketplaceService.getAdminSettings().then((row) => setForm(row)).catch(() => toast.error('Could not load platform settings.'));
+  }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateSettings({
+    try {
+      const saved = await marketplaceService.updateAdminSettings({
       ...form,
       defaultCommissionRate: Number(form.defaultCommissionRate) || 0,
       defaultShippingFee: Number(form.defaultShippingFee) || 0,
       freeShippingThreshold: Number(form.freeShippingThreshold) || 0,
-    });
-    toast.success('Platform settings saved');
+      });
+      setForm(saved);
+      toast.success('Platform settings saved');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error?.message || 'Could not save platform settings.');
+    }
   };
 
   return (

@@ -21,6 +21,98 @@ const rejectionSchema = z.object({
   reason: z.string().trim().min(5).max(1000),
 });
 
+const platformSettingsSchema = z.object({
+  platformName: z.string().trim().min(2).max(100),
+  supportEmail: z.string().trim().email().max(254),
+  supportPhone: z.string().trim().min(6).max(30),
+  defaultCommissionRate: z.number().min(0).max(100),
+  defaultShippingFee: z.number().min(0).max(10000000),
+  freeShippingThreshold: z.number().min(0).max(100000000),
+  announcementText: z.string().trim().max(1000),
+  showAnnouncement: z.boolean().default(true),
+  allowNewVendorRegistrations: z.boolean().default(true),
+});
+
+adminRouter.get('/customers', requireAuth, requireRole('ADMIN'), async (_req, res, next) => {
+  try {
+    const customers = await prisma.user.findMany({
+      where: { role: 'CUSTOMER' },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, name: true, email: true, phone: true, status: true, createdAt: true },
+    });
+    res.json({ data: customers });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.patch('/customers/:userId/status', requireAuth, requireRole('ADMIN'), async (req, res, next) => {
+  const userId = z.string().uuid().safeParse(req.params.userId);
+  const status = z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']) }).safeParse(req.body);
+  if (!userId.success || !status.success) {
+    next(new ApiError(400, 'VALIDATION_ERROR', 'Customer status validation failed.'));
+    return;
+  }
+  try {
+    const user = await prisma.user.findFirst({ where: { id: userId.data, role: 'CUSTOMER' } });
+    if (!user) throw new ApiError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found.');
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { status: status.data.status },
+    });
+    res.json({ data: { id: updated.id, name: updated.name, status: updated.status } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.get('/settings', requireAuth, requireRole('ADMIN'), async (_req, res, next) => {
+  try {
+    const settings = await prisma.platformSettings.findUnique({ where: { id: 'platform' } });
+    if (!settings) {
+      next(new ApiError(404, 'SETTINGS_NOT_CONFIGURED', 'Platform settings have not been configured.'));
+      return;
+    }
+    res.json({
+      data: {
+        ...settings,
+        defaultCommissionRate: settings.defaultCommissionRate.toNumber(),
+        defaultShippingFee: settings.defaultShippingFee.toNumber(),
+        freeShippingThreshold: settings.freeShippingThreshold.toNumber(),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.put(
+  '/settings',
+  requireAuth,
+  requireRole('ADMIN'),
+  validateRequest(platformSettingsSchema),
+  async (_req, res, next) => {
+    try {
+      const input = res.locals.validatedRequest as z.infer<typeof platformSettingsSchema>;
+      const settings = await prisma.platformSettings.upsert({
+        where: { id: 'platform' },
+        create: { id: 'platform', ...input },
+        update: input,
+      });
+      res.json({
+        data: {
+          ...settings,
+          defaultCommissionRate: settings.defaultCommissionRate.toNumber(),
+          defaultShippingFee: settings.defaultShippingFee.toNumber(),
+          freeShippingThreshold: settings.freeShippingThreshold.toNumber(),
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 adminRouter.get(
   '/vendors',
   requireAuth,
