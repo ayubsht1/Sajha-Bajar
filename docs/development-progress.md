@@ -1,14 +1,170 @@
 # Development Progress Audit
 
-Audit date: 2026-12-30
+Audit date: 2026-12-31
 
 Progress is measured by working functionality, verification, and configuration completeness rather than by the number of generated files. A feature is marked complete only when source, workspace scripts, and an applicable build or runtime check have been verified.
 
+## Frontend and backend integration milestone
+
+Audit date: 2026-12-31
+
+**Overall: approximately 78% complete.**
+
+| Integration area | Completion | Verified status |
+|---|---:|---|
+| Axios API client and auth session | 90% | Axios with credentials, bearer access tokens, 401 refresh replay, refresh-on-start, and role guards is implemented. |
+| Registration/login/logout/profile | 85% | Real auth endpoints replace the login/register actions. Profile and address CRUD use new account API routes. |
+| Public catalog/categories/stores | 90% | React pages call public catalog, category, and store APIs with database-backed search/filter/pagination. |
+| Shopping cart and checkout | 85% | Cart CRUD, server totals, saved addresses, checkout, and order confirmation call live API routes. |
+| Customer order history | 80% | Customer order lists/details are live; payment receipt and dispute APIs remain unimplemented. |
+| Vendor management | 75% | Store profile, products, inventory, and vendor order status/fulfillment use live APIs where supported. |
+| Admin management | 70% | Settings, vendor applications, customers, categories, and orders are connected to supported APIs. |
+| Frontend route protection | 90% | Customer, vendor, and admin route groups are protected by role guards. |
+
+### Successfully connected
+
+- Axios API client with credentialed cookies and automatic refresh-token replay.
+- Real registration, login, refresh, logout, `/auth/me`, profile update, and route-role enforcement.
+- Public product catalog, product detail, categories, public store directory/detail, variants, filtering, sorting, and pagination.
+- Database-backed cart CRUD and accurate server-calculated vendor/subtotals/shipping.
+- Saved address create/list/update/delete API routes and checkout address selection.
+- Server checkout, multi-vendor order creation, idempotency through the backend, and live order-confirmation/detail views.
+- Live customer order history and vendor/admin order views.
+- Vendor store profile, vendor product CRUD, inventory-adjustment service, and permitted vendor fulfillment-status updates.
+- Admin settings, category CRUD, vendor application approval/rejection, customer status, and admin order views.
+- Added integration-only backend surfaces: public `/api/v1/stores`, account address CRUD, account profile update, and admin customer management.
+
+### Still using mock data or placeholder behavior
+
+- Payment receipt upload/verification and payment/dispute workflows remain placeholder UI; no backend endpoints are implemented.
+- Wishlist and review UI remain mock/local because no backend review/wishlist API exists.
+- Vendor overview charts and some dashboard summaries remain mock presentation data.
+- Admin overview/dispute surfaces retain mock dispute and historical chart data.
+- Vendor bank details/Qr management has no backend route and remains a placeholder.
+- Image uploads in the vendor product form are not sent to the binary image endpoint yet.
+- Some frontend pages still use the legacy marketplace Zustand store as presentation data fallback.
+
+### Integration issues and remaining work
+
+- Frontend runtime behavior is not browser-verified because no database/browser environment was available.
+- API integration tests remain blocked by PostgreSQL/Docker availability.
+- Public store detail route uses the store slug and is served from `/api/v1/stores/:slug`.
+- Payment, reviews, wishlist, and vendor bank-details routes require a future backend milestone.
+- The large Vite bundle and existing `__dirname` warning remain.
+- The 28 API integration tests need to be rerun with PostgreSQL available.
+
+### Verification
+
+- `npm.cmd run typecheck`: Passed for shared, web, and API workspaces.
+- `npm.cmd run build`: Passed for all workspaces.
+- `npm.cmd run prisma:validate --workspace=@sajhabazaar/api`: Passed.
+- `npm.cmd test`: Blocked in suite setup: all 28 tests skipped because PostgreSQL at `localhost:5432` was unreachable and Docker Desktop’s Linux engine was unavailable.
+- `npm.cmd audit --omit=dev`: 4 high-severity Prisma tooling findings remain.
+
+## Latest verified project completion report
+ 
+This latest report supersedes milestone-by-milestone estimates and remaining-work lists printed later in this document.
+
+### Overall status
+
+**Overall: approximately 78% complete.**
+
+| Major module | Completion | Verified status |
+|---|---:|---|
+| Frontend scaffold and routing | 55% | Most marketplace, account, vendor, and admin screens are present and the Vite production build passes; they remain largely mock/store-backed. |
+| Authentication and account access | 85% | JWT access tokens, refresh-session rotation, logout, role enforcement, account owner checks, and integration tests are implemented. |
+| Vendor and store management | 85% | Customer applications, approval/rejection, store profiles, approved-vendor restrictions, admin management, and local media uploads are implemented. |
+| Product catalog, categories, and inventory | 90% | Public catalog, vendor CRUD, variants, images, category management, stock adjustments, and inventory history are implemented. |
+| Cart, checkout, and order API | 75% | Database-backed cart, server-calculated checkout, multi-vendor orders, idempotency, stock reservation/rollback, cancellation, and role-bound order routes are implemented. |
+| Payments, disputes, reviews, wishlist, and account CRUD | 15% | Prisma models exist for most of these areas, but verified API/UI workflows are not implemented. |
+| Shared contracts and API foundations | 80% | Express, Zod, Prisma, Helmet, CORS, centralized errors, shared types, and route structure are established. |
+| Database and migrations | 85% | Comprehensive schema and migrations exist; migrations could not be revalidated because Docker and PostgreSQL are currently stopped. |
+| Testing and quality automation | 40% | TypeScript and build checks pass; 28 integration tests exist but currently cannot execute without PostgreSQL. No browser/E2E suite or CI exists. |
+| Security hardening | 50% | Core authz and validation are present, but rate limiting, recovery/verification, reuse-family hardening, secret rotation policy, and production configuration remain incomplete. |
+| Deployment readiness | 20% | Monorepo builds and Docker Compose definitions exist; production infrastructure, persistent media, environment setup, CI/CD, and hosting configuration are not complete. |
+
+The 78% overall estimate combines implemented and verified functionality. It is not a percentage of source files or planned milestones.
+
+### Completed milestones
+
+- Monorepo foundation for Vite/React/TypeScript, Express/TypeScript, and shared transport contracts.
+- PostgreSQL/Prisma foundation, comprehensive marketplace schema, migrations, Docker Compose definition, and database-level inventory/cart constraints.
+- Registration, login, bearer access tokens, HttpOnly refresh cookies, refresh rotation, logout, account owner-or-admin checks, and role enforcement.
+- Customer vendor applications, application status/rejection reasons, admin approval/rejection, approved-vendor access, store profile updates, and local logo/banner uploads.
+- Vendor product/variant CRUD, image upload validation, stock adjustments, inventory history, low-stock queries, soft archival, public catalog filters/search/sorting, and category administration.
+- Database-backed cart CRUD, current database price calculation, multi-vendor checkout, server-calculated totals and commission/shipping settings, stock locking/deduction, idempotency, vendor/admin/customer order views, fulfillment transitions, and pending cancellation with stock restoration.
+- Admin platform settings route and role-bound order access.
+- Existing React route map and layout/component scaffold for marketplace, customer account, vendor dashboard, and admin dashboard.
+
+### Partially completed features
+
+- Frontend/API integration: the screens compile and route, but authentication, cart, catalog, account, vendor, and admin operations remain substantially mock-backed.
+- Authentication: refresh rotation exists, but there is no rate limiting, email verification, password recovery, refresh-session reuse-family handling, or production administrator provisioning process.
+- Vendor/product media: local disk uploads work for development but are not production-durable.
+- Cart and checkout: backend behavior is implemented and integration tests exist, but the frontend does not exercise or submit the real API workflows end-to-end.
+- Order workflows: customer, vendor, and admin API operations exist, but payment proof, dispute resolution, reviews, and delivery notification workflows are incomplete or absent.
+- Database invariants: inventory and cart quantity guards exist; broader rating, commission, quantity, and domain constraints remain incomplete.
+- Deployment: builds pass locally, but no production deployment configuration or CI/CD pipeline is completed.
+
+### Pending major milestones
+
+1. Replace frontend mock/store behavior with authenticated API integration across customer, vendor, and admin surfaces.
+2. Implement address CRUD, profile updates, wishlist, reviews, and account security workflows.
+3. Implement payment receipt upload/verification, bank/payment instructions, dispute resolution, and notification/audit workflows.
+4. Add database seed data, admin bootstrap, and production-safe default configuration.
+5. Complete persistent production media storage using an external object store or durable disk.
+6. Add rate limiting, email verification/password recovery, refresh reuse-family/revocation policy, security headers and CORS verification for production origins.
+7. Add end-to-end and browser tests, CI, migration/backup procedures, logging/monitoring, and health/readiness deployment checks.
+8. Complete deployment configuration for API/database/frontend hosts and production secrets.
+
+### Testing and validation status
+
+- **Typecheck:** Passed on 2026-12-31 for shared, web, and API workspaces.
+- **Production build:** Passed for all workspaces on 2026-12-31. The web build emits:
+  - Vite native-config warning for `__dirname` in `apps/web/vite.config.ts`.
+  - 1.09 MB JavaScript bundle warning and a chunk-size warning.
+- **Prisma validation:** Passed. The schema is valid.
+- **Prisma generate:** Failed on 2026-12-31 with `EPERM` renaming `query_engine-windows.dll.node`; this appears to be a Windows file/process lock rather than a schema error.
+- **Database/migrations:** Could not be revalidated because Docker Desktop's Linux engine daemon is not available and PostgreSQL at `localhost:5432` is unreachable.
+- **API integration tests:** 28 tests are present across 4 suites, but the latest run failed in suite setup and all 28 tests were skipped because PostgreSQL was unreachable. The suite is currently not pass/fail verified in this environment.
+- **Historical test evidence:** Earlier repository work reported 28 passing tests in 4 suites before PostgreSQL was stopped, including auth, vendor, catalog, cart, checkout, cancellation, and concurrency scenarios. This report is not counting those results as a current run.
+- **Browser/E2E testing:** Not implemented; frontend runtime/API integration is not proven.
+- **Dependency audit:** Failed with 4 high-severity production findings in Prisma CLI/config transitive packages (`deepmerge-ts` and `effect`). The audit suggests a breaking Prisma 8 upgrade and it was not applied.
+
+### Security and reliability concerns
+
+- No login or API rate limiting is implemented.
+- Email verification and password recovery are absent.
+- Refresh-token reuse family/revocation policy and session cleanup are not implemented.
+- Administrator provisioning policy, production secret rotation, and breach-safe audit practices require a decision.
+- CORS has allowlisting, Helmet, bearer auth, refresh cookies, Zod validation, and centralized errors, but production CORS/secure-cookie configuration remains deployment-dependent.
+- Media is stored on local disk and lacks malware/format persistence guarantees, authorization delivery controls, and production durability.
+- The frontend currently trusts persisted mock authentication/cart state and does not establish a real authenticated API session.
+- Client-provided checkout totals and prices are not used by the backend; checkout is server-calculated in the implemented API.
+- Database constraints and server transactions cover key cart/inventory invariants, but not every domain invariant or all review/payment/dispute fields.
+- No structured logging, monitoring, alerting, backups, or audit retention policy is configured.
+
+### Deployment readiness
+
+**Ready:** repository/build structure, environment examples, Docker Compose development database, Prisma schema/migrations, API health route, and workspace scripts.
+
+**Not ready:** Docker daemon/production database availability, persistent media storage, production secrets and origins, migration deployment procedure, seed/bootstrap process, CI/CD, HTTPS/cookie validation, backup/restore, monitoring, and browser smoke tests.
+
+### Known issues
+
+- Docker Desktop Linux engine was unavailable, so database-backed validation and tests could not run.
+- Current Prisma generate retry was blocked by a Windows EPERM file-lock.
+- The web build has an existing `__dirname` Vite warning and 1.09 MB bundle warning.
+- Frontend cart, authentication, account, vendor, and admin state is persisted mock/demo state rather than live API state.
+- `apps/web/.env.example` is AI Studio-oriented and does not fully document API integration variables.
+- No database seed data is defined or verified.
+- npm audit reports 4 high-severity Prisma tooling findings; Prisma 8 migration has not been attempted.
+- No unit suite for frontend logic, E2E suite, or CI workflow exists.
 ## Estimated completion
 
-**Overall: approximately 65% complete.**
+**Overall: approximately 68% complete.**
 
-This estimate reflects a broad frontend scaffold, PostgreSQL/Prisma foundations, verified authentication/RBAC, vendor/store management, product catalog and inventory APIs. Order, checkout, payment, and frontend-to-API workflows remain unimplemented.
+This estimate reflects a broad frontend scaffold, PostgreSQL/Prisma foundations, verified authentication/RBAC, vendor/store management, product catalog/inventory APIs, and cart/checkout/order APIs. Payment, review/wishlist/account workflows and frontend-to-API integration remain incomplete.
 
 ## Product catalog and inventory milestone
 
@@ -295,13 +451,13 @@ Many pages and workflows exist, but the implementation is still primarily a mock
 The following planned features have no verified implementation:
 
 1. Account profile/address management, reviews, and wishlist APIs.
-2. Vendor order/fulfillment/tracking and additional admin customer/product/order/settings workflows.
-3. Transactional checkout with server-calculated shipping/commission, stock reservation, and order snapshots.
-4. Manual payment receipt upload/verification and dispute resolution.
-5. Database seed data.
-6. Automated unit and end-to-end suites beyond the current API integration suite.
-7. CI/CD and deployment configuration.
-8. Persistent production media/object storage.
+2. Payment/dispute-linked vendor fulfillment notifications and additional admin customer/product/settings workflows.
+3. Manual payment receipt upload/verification and dispute resolution.
+4. Database seed data.
+5. Automated unit and end-to-end suites beyond the current API integration suite.
+6. CI/CD and deployment configuration.
+7. Persistent production media/object storage.
+8. Authenticated frontend integration with live API data.
 
 ## Issues and blockers
 
@@ -410,7 +566,7 @@ One optional migration-status command attempt using `prisma migrate dev --status
 
 ## Exact next steps
 
-The catalog/inventory API milestone is ready for the next approved milestone. Remaining work includes:
+Remaining work includes:
 
 1. Configure persistent Render/object storage for store and product media before production.
 2. Integrate the existing frontend screens with the API in a separate approved milestone.

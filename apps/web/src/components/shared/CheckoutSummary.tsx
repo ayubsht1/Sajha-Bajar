@@ -2,8 +2,45 @@ import type { CartItem } from '@/src/types';
 import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { formatNPR } from '@/src/lib/utils';
 
-export function CheckoutSummary({ items }: { items: CartItem[] }) {
+export function CheckoutSummary({ items, serverCart }: { items: CartItem[]; serverCart?: any }) {
   const { products, vendors, settings } = useMarketplaceStore();
+
+  if (serverCart) {
+    return (
+      <div className="bg-white border border-zinc-200 rounded-xl p-5 space-y-5">
+        <div className="pb-3 border-b border-zinc-100">
+          <h3 className="text-base font-semibold text-zinc-900 font-display">Order Summary by Vendor</h3>
+          <p className="text-xs text-zinc-500 mt-0.5">{serverCart.vendors.length} separate vendor orders</p>
+        </div>
+        <div className="space-y-5">
+          {serverCart.vendors.map((section: any, index: number) => (
+            <div key={section.vendorId} className="pb-4 border-b border-zinc-100 last:border-0 space-y-2.5">
+              <div className="text-xs font-semibold text-zinc-900">Order {index + 1}: {section.vendorName}</div>
+              <ul className="space-y-1.5 text-sm">
+                {section.items.map((row: any) => (
+                  <li key={row.id} className="flex justify-between gap-3 text-zinc-700">
+                    <span className="truncate">{row.name} × {row.quantity}</span>
+                    <span className="font-mono tabular-nums">{formatNPR(row.subtotal)}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex justify-between text-xs text-zinc-500">
+                <span>Vendor Shipping</span><span>{section.shippingFee === 0 ? 'Free' : formatNPR(section.shippingFee)}</span>
+              </div>
+              <div className="flex justify-between text-xs font-semibold text-zinc-900">
+                <span>Vendor Total</span><span>{formatNPR(section.total)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="pt-4 border-t border-zinc-200 space-y-2 text-sm">
+          <div className="flex justify-between text-zinc-600"><span>Items Subtotal</span><span>{formatNPR(serverCart.subtotal)}</span></div>
+          <div className="flex justify-between text-zinc-600"><span>Combined Shipping</span><span>{formatNPR(serverCart.estimatedShipping)}</span></div>
+          <div className="flex justify-between text-base font-semibold text-zinc-900 pt-2 border-t"><span>Grand Total</span><span>{formatNPR(serverCart.estimatedTotal)}</span></div>
+        </div>
+      </div>
+    );
+  }
 
   const grouped = new Map<string, CartItem[]>();
   for (const item of items) {

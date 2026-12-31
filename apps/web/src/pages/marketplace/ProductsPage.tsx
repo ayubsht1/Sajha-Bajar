@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, SlidersHorizontal, X } from 'lucide-react';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { marketplaceService } from '@/src/services/marketplaceService';
 import type { Product } from '@/src/types';
 import { FilterSidebar } from '@/src/components/shared/FilterSidebar';
@@ -9,10 +8,22 @@ import { ProductGrid } from '@/src/components/shared/ProductGrid';
 import { SearchBar } from '@/src/components/shared/SearchBar';
 import { Button } from '@/src/components/ui/Button';
 import { cn } from '@/src/lib/utils';
+import type { Category, Vendor } from '@/src/types';
 
 export function ProductsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { categories, vendors } = useMarketplaceStore();
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    Promise.all([marketplaceService.listCategories(), marketplaceService.listStores()])
+      .then(([categoryRows, vendorRows]) => {
+        setCategories(categoryRows);
+        setVendors(vendorRows);
+      })
+      .catch(() => setLoadError('Could not load catalog filters.'));
+  }, []);
 
   const [search, setSearch] = useState(searchParams.get('q') || '');
   const [categoryId, setCategoryId] = useState(searchParams.get('category') || 'all');
@@ -54,6 +65,14 @@ export function ProductsPage() {
           setResults(res.items);
           setTotal(res.total);
           setTotalPages(res.totalPages);
+          setLoadError(null);
+          setLoading(false);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setResults([]);
+          setLoadError(error?.response?.data?.error?.message || 'Could not load products.');
           setLoading(false);
         }
       });
@@ -201,6 +220,11 @@ export function ProductsPage() {
         </div>
 
         <div className="lg:col-span-9 space-y-10">
+          {loadError && (
+            <p className="text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg px-4 py-3">
+              {loadError}
+            </p>
+          )}
           <ProductGrid
             products={results}
             loading={loading}

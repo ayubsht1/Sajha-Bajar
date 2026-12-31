@@ -1,110 +1,122 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { User, UserRole } from '@/src/types';
-import { INITIAL_USERS } from '@/src/data/mockData';
-import { generateId } from '@/src/lib/utils';
+import type { User } from '@/src/types';
+import { api, getApiErrorMessage, setAccessToken } from '@/src/services/api';
 
 interface AuthState {
   currentUser: User | null;
-  users: User[];
   isAuthenticated: boolean;
-  login: (email: string, password: string) => { ok: boolean; error?: string; user?: User };
+  initializing: boolean;
+  login: (email: string, password: string) => Promise<{ ok: boolean; error?: string; user?: User }>;
   register: (payload: {
     name: string;
     email: string;
     phone: string;
     password: string;
-    role?: UserRole;
-  }) => { ok: boolean; error?: string; user?: User };
-  quickLoginAsRole: (role: UserRole, vendorId?: string) => User;
-  updateProfile: (updates: Partial<Pick<User, 'name' | 'phone' | 'email'>>) => void;
-  toggleUserStatus: (userId: string) => void;
-  logout: () => void;
+  }) => Promise<{ ok: boolean; error?: string; user?: User }>;
+  initialize: () => Promise<void>;
+  refreshProfile: () => Promise<User | null>;
+  updateProfile: (updates: Partial<Pick<User, 'name' | 'phone' | 'email'>>) => Promise<{ ok: boolean; error?: string }>;
+  logout: () => Promise<void>;
+}
+
+function mapUser(raw: {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: 'CUSTOMER' | 'VENDOR' | 'ADMIN';
+  status: 'ACTIVE' | 'SUSPENDED';
+  createdAt?: string;
+}): User {
+  return {
+    id: raw.id,
+    name: raw.name,
+    email: raw.email,
+    phone: raw.phone,
+    role: raw.role.toLowerCase() as User['role'],
+    status: raw.status === 'ACTIVE' ? 'Active' : 'Suspended',
+    joinedDate: raw.createdAt ? raw.createdAt.slice(0, 10) : '',
+  };
 }
 
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
-      currentUser: INITIAL_USERS[0],
-      users: INITIAL_USERS,
-      isAuthenticated: true,
+      currentUser: null,
+      isAuthenticated: false,
+      initializing: true,
 
-      login: (email, _password) => {
-        const normalized = email.trim().toLowerCase();
-        const found = get().users.find((u) => u.email.toLowerCase() === normalized);
-        if (!found) {
-          return {
-            ok: false,
-            error: 'No account found with that email. Try a demo account or register.',
-          };
+      login: async (email, password) => {
+        try {
+          const response = await api.post('/auth/login', { email: email.trim(), password });
+          setAccessToken(response.data.data.accessToken);
+          const mapped = mapUser(response.data.data.user);
+          set({ currentUser: mapped, isAuthenticated: true, initializing: false });
+          return { ok: true, user: mapped };
+        } catch (error) {
+          return { ok: false, error: getApiErrorMessage(error, 'Sign in failed.') };
         }
-        if (found.status === 'Suspended') {
-          return {
-            ok: false,
-            error: 'This account is currently suspended. Please contact support.',
-          };
+      },
+
+      register: async ({ name, email, phone, password }) => {
+        try {
+          await api.post('/auth/register', { name, email, phone, password });
+          return get().login(email, password);
+        } catch (error) {
+          return { ok: false, error: getApiErrorMessage(error, 'Could not create account.') };
         }
-        set({ currentUser: found, isAuthenticated: true });
-        return { ok: true, user: found };
       },
 
-      register: ({ name, email, phone, role = 'customer' }) => {
-        const normalized = email.trim().toLowerCase();
-        const exists = get().users.some((u) => u.email.toLowerCase() === normalized);
-        if (exists) {
-          return { ok: false, error: 'An account with this email already exists.' };
+      initialize: async () => {
+        try {
+          const response = await api.post('/auth/refresh');
+          setAccessToken(response.data.data.accessToken);
+          await get().refreshProfile();
+        } catch {
+          setAccessToken(null);
+          set({ currentUser: null, isAuthenticated: false, initializing: false });
         }
-        const newUser: User = {
-          id: generateId('usr'),
-          name: name.trim(),
-          email: normalized,
-          phone: phone.trim(),
-          role,
-          status: 'Active',
-          joinedDate: new Date().toISOString().slice(0, 10),
-        };
-        set((state) => ({
-          users: [newUser, ...state.users],
-          currentUser: newUser,
-          isAuthenticated: true,
-        }));
-        return { ok: true, user: newUser };
       },
 
-      quickLoginAsRole: (role, vendorId) => {
-        const target =
-          get().users.find(
-            (u) => u.role === role && (!vendorId || u.vendorId === vendorId)
-          ) || get().users[0];
-        set({ currentUser: target, isAuthenticated: true });
-        return target;
+      refreshProfile: async () => {
+        try {
+          const response = await api.get('/auth/me');
+          const mapped = mapUser(response.data.data);
+          set({ currentUser: mapped, isAuthenticated: true, initializing: false });
+          return mapped;
+        } catch {
+          setAccessToken(null);
+          set({ currentUser: null, isAuthenticated: false, initializing: false });
+          return null;
+        }
       },
 
-      updateProfile: (updates) => {
-        set((state) => {
-          if (!state.currentUser) return state;
-          const updated = { ...state.currentUser, ...updates };
-          return {
-            currentUser: updated,
-            users: state.users.map((u) => (u.id === updated.id ? updated : u)),
-          };
-        });
+      updateProfile: async (updates) => {
+        try {
+          const response = await api.patch('/account/me', updates);
+          set({ currentUser: mapUser(response.data.data) });
+          return { ok: true };
+        } catch (error) {
+          return { ok: false, error: getApiErrorMessage(error, 'Could not update profile.') };
+        }
       },
 
-      toggleUserStatus: (userId) => {
-        set((state) => ({
-          users: state.users.map((u) =>
-            u.id === userId
-              ? { ...u, status: u.status === 'Active' ? 'Suspended' : 'Active' }
-              : u
-          ),
-        }));
+      logout: async () => {
+        try {
+          await api.post('/auth/logout');
+        } finally {
+          setAccessToken(null);
+          set({ currentUser: null, isAuthenticated: false, initializing: false });
+        }
       },
-
-      logout: () => set({ currentUser: null, isAuthenticated: false }),
     }),
     {
       name: 'sajhabazaar-auth-v1',
+      partialize: (state) => ({
+        currentUser: state.currentUser,
+        isAuthenticated: state.isAuthenticated,
+      }),
     }
   )
 );

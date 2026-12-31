@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import type { DisputeStatus, VendorOrder } from '@/src/types';
 import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
@@ -8,9 +8,40 @@ import { Textarea } from '@/src/components/ui/Input';
 import { DataTable, type Column } from '@/src/components/ui/DataTable';
 import { OrderStatusBadge } from '@/src/components/shared/OrderStatusBadge';
 import { ConfirmationDialog } from '@/src/components/ui/ConfirmationDialog';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 export function AdminOrdersDisputesPage() {
-  const { vendorOrders, disputes, resolveDispute } = useMarketplaceStore();
+  const { disputes, resolveDispute } = useMarketplaceStore();
+  const [vendorOrders, setVendorOrders] = useState<VendorOrder[]>([]);
+  useEffect(() => {
+    marketplaceService.listAdminOrders().then((result) => {
+      const rows = (result.items ?? []).flatMap((order: any) =>
+        (order.vendorOrders ?? []).map((row: any) => ({
+          id: row.id,
+          parentOrderId: order.id,
+          vendorId: row.vendorId,
+          vendorName: row.vendor?.name ?? 'Store',
+          customerId: order.userId ?? '',
+          customerName: order.customerName,
+          customerEmail: order.customerEmail,
+          customerPhone: order.customerPhone,
+          shippingAddress: order.shippingAddress,
+          items: row.items,
+          subtotal: row.subtotal,
+          shippingFee: row.shippingFee,
+          total: row.total,
+          commissionRate: row.commissionRate,
+          commissionAmount: row.commissionAmount,
+          paymentStatus: 'Awaiting Payment',
+          orderStatus: row.orderStatus === 'PENDING' ? 'Pending' : row.orderStatus === 'CONFIRMED' ? 'Confirmed' : row.orderStatus === 'PROCESSING' ? 'Processing' : row.orderStatus === 'SHIPPED' ? 'Shipped' : row.orderStatus === 'DELIVERED' ? 'Delivered' : 'Cancelled',
+          bankDetailsSnapshot: { bankName: '', accountHolderName: '', accountNumber: '', branchName: '' },
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+        }))
+      );
+      setVendorOrders(rows);
+    }).catch(() => toast.error('Could not load admin orders.'));
+  }, []);
   const [tab, setTab] = useState<'orders' | 'disputes'>('orders');
   const [activeDisputeId, setActiveDisputeId] = useState<string | null>(null);
   const [note, setNote] = useState('');

@@ -9,6 +9,7 @@ import { validateRequest } from '../middleware/validate-request.js';
 import { saveUploadedImage } from '../lib/media-storage.js';
 
 export const vendorRouter = Router();
+export const publicStoresRouter = Router();
 
 const applicationSchema = z.object({
   name: z.string().trim().min(2).max(150),
@@ -118,6 +119,88 @@ async function findApprovedOwnerVendor(userId: string) {
   if (!vendor || vendor.applicationStatus !== 'APPROVED' || vendor.status !== 'ACTIVE') {
     throw new ApiError(403, 'VENDOR_NOT_APPROVED', 'An approved active vendor account is required.');
   }
+
+  publicStoresRouter.get('/', async (_req, res, next) => {
+    try {
+      const vendors = await prisma.vendor.findMany({
+        where: { status: 'ACTIVE', applicationStatus: 'APPROVED' },
+        orderBy: [{ featured: 'desc' }, { name: 'asc' }],
+        select: {
+          id: true,
+          ownerId: true,
+          slug: true,
+          name: true,
+          tagline: true,
+          description: true,
+          city: true,
+          province: true,
+          district: true,
+          logoInitials: true,
+          logoUrl: true,
+          bannerUrl: true,
+          email: true,
+          phone: true,
+          status: true,
+          rating: true,
+          reviewCount: true,
+          featured: true,
+          commissionRate: true,
+          createdAt: true,
+          _count: { select: { products: true } },
+        },
+      });
+      res.json({
+        data: vendors.map((vendor) => ({
+          ...vendor,
+          rating: vendor.rating.toNumber(),
+          commissionRate: vendor.commissionRate?.toNumber() ?? null,
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  publicStoresRouter.get('/:slug', async (req, res, next) => {
+    try {
+      const vendor = await prisma.vendor.findFirst({
+        where: { slug: req.params.slug, status: 'ACTIVE', applicationStatus: 'APPROVED' },
+        include: {
+          products: {
+            where: { status: 'ACTIVE', category: { active: true }, OR: [{ stock: { gt: 0 } }, { variants: { some: { active: true, stock: { gt: 0 } } } }] },
+            include: {
+              images: { orderBy: { position: 'asc' } },
+              variants: { where: { active: true, stock: { gt: 0 } }, orderBy: { createdAt: 'asc' } },
+              category: { select: { id: true, name: true, slug: true } },
+              vendor: { select: { id: true, slug: true, name: true, city: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+          },
+        },
+      });
+      if (!vendor) throw new ApiError(404, 'STORE_NOT_FOUND', 'Store not found.');
+      res.json({
+        data: {
+          ...vendor,
+          rating: vendor.rating.toNumber(),
+          commissionRate: vendor.commissionRate?.toNumber() ?? null,
+          products: vendor.products.map((product) => ({
+            ...product,
+            price: product.price.toNumber(),
+            compareAtPrice: product.compareAtPrice?.toNumber() ?? null,
+            rating: product.rating.toNumber(),
+            variants: product.variants.map((variant) => ({
+              ...variant,
+              price: variant.price.toNumber(),
+              compareAtPrice: variant.compareAtPrice?.toNumber() ?? null,
+            })),
+          })),
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
   return vendor;
 }
 

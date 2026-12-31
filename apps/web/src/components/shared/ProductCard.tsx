@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { Heart, Plus, Star } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Product } from '@/src/types';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { useCartStore } from '@/src/store/useCartStore';
 import { cn, formatNPR } from '@/src/lib/utils';
 import { ProductMedia } from './ProductMedia';
@@ -15,9 +14,6 @@ export function ProductCard({
   product: Product;
   compact?: boolean;
 }) {
-  const vendor = useMarketplaceStore((s) =>
-    s.vendors.find((v) => v.id === product.vendorId)
-  );
   const { addItem, openDrawer, wishlistIds, toggleWishlist } = useCartStore();
   const isWishlisted = wishlistIds.includes(product.id);
 
@@ -28,14 +24,15 @@ export function ProductCard({
       toast.error('This item is currently out of stock');
       return;
     }
-    addItem({
+    void addItem({
       productId: product.id,
       vendorId: product.vendorId,
       quantity: 1,
       unitPrice: product.price,
-    });
-    toast.success(`${product.name} added to bag`);
-    openDrawer();
+    }).then(() => {
+      toast.success(`${product.name} added to bag`);
+      openDrawer();
+    }).catch((error) => toast.error(error.message));
   };
 
   const handleWishlist = (e: React.MouseEvent) => {
@@ -109,7 +106,7 @@ export function ProductCard({
       {/* Tight editorial typography below image */}
       <div className="pt-3 flex flex-col flex-1">
         <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
-          <span className="truncate">{vendor?.name || product.brand}</span>
+          <span className="truncate">{product.vendorName || product.brand}</span>
           {product.rating > 0 && (
             <span className="inline-flex items-center gap-0.5 tabular-nums text-zinc-600 shrink-0">
               <Star className="w-3 h-3 text-[#9A6B2F] fill-[#9A6B2F]" />

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -9,22 +10,24 @@ import {
   YAxis,
 } from 'recharts';
 import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
-import { useAuthStore } from '@/src/store/useAuthStore';
 import { MONTHLY_REVENUE_SERIES } from '@/src/data/mockData';
 import { formatNPR } from '@/src/lib/utils';
 import { DataTable, type Column } from '@/src/components/ui/DataTable';
 import { OrderStatusBadge } from '@/src/components/shared/OrderStatusBadge';
 import type { VendorOrder } from '@/src/types';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 export function AdminOverviewPage() {
   const { vendors, products, vendorOrders, disputes } = useMarketplaceStore();
-  const { users } = useAuthStore();
+  const [customerCount, setCustomerCount] = useState(0);
+  useEffect(() => {
+    marketplaceService.listAdminCustomers().then((rows) => setCustomerCount(rows.length)).catch(() => undefined);
+  }, []);
 
   const gmv = vendorOrders.reduce((s, o) => s + o.total, 0);
   const commissionTotal = vendorOrders.reduce((s, o) => s + o.commissionAmount, 0);
   const activeVendors = vendors.filter((v) => v.status === 'Active').length;
   const openDisputes = disputes.filter((d) => d.status !== 'Resolved').length;
-  const customers = users.filter((u) => u.role === 'customer').length;
 
   const columns: Column<VendorOrder>[] = [
     {
@@ -81,7 +84,7 @@ export function AdminOverviewPage() {
         <div className="p-5">
           <p className="text-[11.5px] font-medium text-zinc-500">Active Stores / Buyers</p>
           <p className="text-2xl font-bold font-mono tabular-nums text-[#141413] mt-1.5">
-            {activeVendors} / {customers}
+            {activeVendors} / {customerCount}
           </p>
           <p className="text-[11.5px] text-zinc-500 mt-1">{products.length} catalog items</p>
         </div>

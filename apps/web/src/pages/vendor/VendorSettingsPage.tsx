@@ -3,15 +3,14 @@ import { useOutletContext } from 'react-router-dom';
 import { Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Vendor, VendorStatus } from '@/src/types';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { fileToDataUrl } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/Button';
 import { Input, Select, Textarea } from '@/src/components/ui/Input';
 import { VendorQrCode } from '@/src/components/shared/VendorQrCode';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 export function VendorSettingsPage() {
   const { vendor } = useOutletContext<{ vendor: Vendor }>();
-  const { updateVendorStore, updateVendorBankDetails } = useMarketplaceStore();
 
   const [name, setName] = useState(vendor.name);
   const [tagline, setTagline] = useState(vendor.tagline);
@@ -33,46 +32,36 @@ export function VendorSettingsPage() {
   const [qrCodeUrl, setQrCodeUrl] = useState(vendor.bankDetails.qrCodeUrl || '');
 
   useEffect(() => {
-    setName(vendor.name);
-    setTagline(vendor.tagline);
-    setDescription(vendor.description);
-    setCity(vendor.city);
-    setEmail(vendor.email);
-    setPhone(vendor.phone);
-    setStatus(vendor.status);
-    setBankName(vendor.bankDetails.bankName);
-    setAccountHolderName(vendor.bankDetails.accountHolderName);
-    setAccountNumber(vendor.bankDetails.accountNumber);
-    setBranchName(vendor.bankDetails.branchName);
-    setPaymentNote(vendor.bankDetails.paymentNote || '');
-    setQrCodeUrl(vendor.bankDetails.qrCodeUrl || '');
-  }, [vendor]);
+    marketplaceService.getVendorStore().then((row) => {
+      setName(row.name);
+      setTagline(row.tagline);
+      setDescription(row.description);
+      setCity(row.city);
+      setEmail(row.email);
+      setPhone(row.phone);
+    }).catch(() => toast.error('Could not load approved vendor store.'));
+  }, []);
 
-  const handleSaveStore = (e: React.FormEvent) => {
+  const handleSaveStore = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateVendorStore(vendor.id, {
-      name: name.trim(),
-      tagline: tagline.trim(),
-      description: description.trim(),
-      city: city.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      status,
-    });
-    toast.success('Store profile saved');
+    try {
+      await marketplaceService.updateVendorStore({
+        name: name.trim(),
+        tagline: tagline.trim(),
+        description: description.trim(),
+        city: city.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+      });
+      toast.success('Store profile saved');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error?.message || 'Could not save store.');
+    }
   };
 
   const handleSaveBank = (e: React.FormEvent) => {
     e.preventDefault();
-    updateVendorBankDetails(vendor.id, {
-      bankName: bankName.trim(),
-      accountHolderName: accountHolderName.trim(),
-      accountNumber: accountNumber.trim(),
-      branchName: branchName.trim(),
-      paymentNote: paymentNote.trim(),
-      qrCodeUrl: qrCodeUrl || undefined,
-    });
-    toast.success('Bank & QR payment instructions updated');
+    toast.info('Bank details API is not implemented yet.');
   };
 
   const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {

@@ -1,19 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { LayoutDashboard, Package, Settings, ShoppingBag } from 'lucide-react';
 import { useAuthStore } from '@/src/store/useAuthStore';
 import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { DashboardSidebar, type SidebarItem } from '@/src/components/layout/DashboardSidebar';
 import { DashboardHeader } from '@/src/components/layout/DashboardHeader';
+import { marketplaceService } from '@/src/services/marketplaceService';
+import type { Vendor } from '@/src/types';
 
 export function VendorLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
-  const { currentUser, quickLoginAsRole } = useAuthStore();
+  const { currentUser } = useAuthStore();
   const { vendors, vendorOrders } = useMarketplaceStore();
-
-  const activeVendorId = currentUser?.vendorId || vendors[0]?.id;
-  const vendor = vendors.find((v) => v.id === activeVendorId) || vendors[0];
+  const [vendor, setVendor] = useState<Vendor | undefined>(vendors[0]);
+  useEffect(() => {
+    marketplaceService.getVendorStore().then((row) => setVendor({
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      tagline: row.tagline,
+      description: row.description,
+      city: row.city,
+      logoInitials: row.logoInitials,
+      logoUrl: row.logoUrl ?? undefined,
+      email: row.email,
+      phone: row.phone,
+      status: 'Active',
+      rating: 0,
+      reviewCount: 0,
+      joinedDate: row.createdAt,
+      featured: false,
+      commissionRate: 0,
+      bankDetails: { bankName: '', accountHolderName: '', accountNumber: '', branchName: '' },
+      ownerId: row.ownerId,
+    })).catch(() => undefined);
+  }, [currentUser?.id]);
 
   const pendingPayments = vendorOrders.filter(
     (vo) =>
@@ -49,24 +71,7 @@ export function VendorLayout() {
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
         footerSlot={
-          <div className="px-2 pb-1">
-            <label className="block text-[11px] font-medium text-[#EFECE6]/50 mb-1">
-              Switch Demo Store
-            </label>
-            <select
-              value={vendor?.id}
-              onChange={(e) => quickLoginAsRole('vendor', e.target.value)}
-              className="w-full h-8 px-2 text-xs bg-[#1E2421] border border-white/15 rounded-md text-[#EFECE6]"
-            >
-              {vendors
-                .filter((v) => v.status !== 'Suspended')
-                .map((v) => (
-                  <option key={v.id} value={v.id} className="bg-[#141816] text-white">
-                    {v.name}
-                  </option>
-                ))}
-            </select>
-          </div>
+          <div className="px-2 pb-1 text-[11px] text-[#EFECE6]/50">Authenticated vendor</div>
         }
       />
       <div className="flex-1 flex flex-col min-w-0">

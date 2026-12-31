@@ -1,11 +1,8 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
-import { useAuthStore } from '@/src/store/useAuthStore';
 
 export function Footer() {
   const { settings } = useMarketplaceStore();
-  const { quickLoginAsRole } = useAuthStore();
-  const navigate = useNavigate();
 
   return (
     <footer className="bg-[#141816] text-[#EFECE6] mt-20">
@@ -50,30 +47,8 @@ export function Footer() {
             <ul className="space-y-2.5 text-sm text-[#EFECE6]/70">
               <li><Link to="/account" className="hover:text-white transition-colors">Customer Account</Link></li>
               <li><Link to="/account/orders" className="hover:text-white transition-colors">Orders &amp; Receipts</Link></li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    quickLoginAsRole('vendor', 'vnd-1');
-                    navigate('/vendor');
-                  }}
-                  className="hover:text-white transition-colors"
-                >
-                  Vendor Dashboard
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    quickLoginAsRole('admin');
-                    navigate('/admin');
-                  }}
-                  className="hover:text-white transition-colors"
-                >
-                  Admin Console
-                </button>
-              </li>
+              <li><Link to="/vendor" className="hover:text-white transition-colors">Vendor Dashboard</Link></li>
+              <li><Link to="/admin" className="hover:text-white transition-colors">Admin Console</Link></li>
             </ul>
           </div>
 

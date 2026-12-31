@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/src/store/useAuthStore';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { NEPAL_PROVINCES } from '@/src/data/mockData';
 import { Button } from '@/src/components/ui/Button';
 import { Input, Select } from '@/src/components/ui/Input';
+import { marketplaceService } from '@/src/services/marketplaceService';
+import type { Address } from '@/src/types';
 
 const profileSchema = z.object({
   name: z.string().min(2, 'Name is required'),
@@ -29,9 +30,23 @@ const addressSchema = z.object({
 
 export function AccountProfilePage() {
   const { currentUser, updateProfile } = useAuthStore();
-  const { addresses, addAddress, deleteAddress, setDefaultAddress } =
-    useMarketplaceStore();
+  const [addresses, setAddresses] = useState<Address[]>([]);
   const [showAddForm, setShowAddForm] = useState(false);
+  useEffect(() => {
+    marketplaceService.listAddresses().then((rows: any[]) => setAddresses(rows.map((row) => ({
+      id: row.id,
+      userId: row.userId,
+      label: row.label,
+      fullName: row.fullName,
+      phone: row.phone,
+      province: row.province,
+      district: row.district,
+      city: row.city,
+      streetAddress: row.streetAddress,
+      postalCode: row.postalCode ?? undefined,
+      isDefault: row.isDefault,
+    })))).catch(() => toast.error('Could not load addresses.'));
+  }, []);
 
   const userAddresses = currentUser
     ? addresses.filter((a) => a.userId === currentUser.id)
@@ -60,21 +75,27 @@ export function AccountProfilePage() {
     },
   });
 
-  const onSaveProfile = (data: z.infer<typeof profileSchema>) => {
-    updateProfile(data);
+  const onSaveProfile = async (data: z.infer<typeof profileSchema>) => {
+    const result = await updateProfile(data);
+    if (!result.ok) {
+      toast.error(result.error || 'Could not update profile');
+      return;
+    }
     toast.success('Profile updated');
   };
 
-  const onAddAddress = (data: z.infer<typeof addressSchema>) => {
+  const onAddAddress = async (data: z.infer<typeof addressSchema>) => {
     if (!currentUser) return;
-    addAddress({
-      ...data,
-      userId: currentUser.id,
-      isDefault: userAddresses.length === 0,
-    });
-    addrForm.reset();
-    setShowAddForm(false);
-    toast.success('Delivery address saved');
+    try {
+      await marketplaceService.createAddress({ ...data, isDefault: userAddresses.length === 0 });
+      const rows: any[] = await marketplaceService.listAddresses();
+      setAddresses(rows.map((row) => ({ ...row, postalCode: row.postalCode ?? undefined })));
+      addrForm.reset();
+      setShowAddForm(false);
+      toast.success('Delivery address saved');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error?.message || 'Could not save address');
+    }
   };
 
   return (
@@ -201,10 +222,15 @@ export function AccountProfilePage() {
                 {!addr.isDefault ? (
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       if (!currentUser) return;
-                      setDefaultAddress(currentUser.id, addr.id);
-                      toast.success('Default address updated');
+                      try {
+                        await marketplaceService.updateAddress(addr.id, { isDefault: true });
+                        setAddresses((rows) => rows.map((row) => ({ ...row, isDefault: row.id === addr.id })));
+                        toast.success('Default address updated');
+                      } catch (error: any) {
+                        toast.error(error?.response?.data?.error?.message || 'Could not update address');
+                      }
                     }}
                     className="text-xs font-medium text-[#0F5132] hover:underline"
                   >
@@ -215,9 +241,14 @@ export function AccountProfilePage() {
                 )}
                 <button
                   type="button"
-                  onClick={() => {
-                    deleteAddress(addr.id);
-                    toast.success('Address removed');
+                  onClick={async () => {
+                    try {
+                      await marketplaceService.deleteAddress(addr.id);
+                      setAddresses((rows) => rows.filter((row) => row.id !== addr.id));
+                      toast.success('Address removed');
+                    } catch (error: any) {
+                      toast.error(error?.response?.data?.error?.message || 'Could not remove address');
+                    }
                   }}
                   className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-red-600"
                 >

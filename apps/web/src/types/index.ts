@@ -82,6 +82,18 @@ export interface Product {
   trending?: boolean;
   bestSeller?: boolean;
   createdAt: string;
+  vendorName?: string;
+  vendorSlug?: string;
+  categoryName?: string;
+  variants?: Array<{
+    id: string;
+    sku: string;
+    attributes: Record<string, unknown>;
+    price: number;
+    compareAtPrice?: number | null;
+    stock: number;
+    active: boolean;
+  }>;
 }
 
 export interface Review {
@@ -122,8 +134,10 @@ export interface User {
 }
 
 export interface CartItem {
+  id?: string;
   productId: string;
   vendorId: string;
+  variantId?: string;
   quantity: number;
   unitPrice: number;
 }

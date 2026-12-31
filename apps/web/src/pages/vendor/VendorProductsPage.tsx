@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Plus, Pencil, Trash2, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Product, ProductStatus, Vendor } from '@/src/types';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { fileToDataUrl, formatNPR } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/Button';
 import { Input, Select, Textarea } from '@/src/components/ui/Input';
@@ -11,13 +10,41 @@ import { DataTable, type Column } from '@/src/components/ui/DataTable';
 import { ConfirmationDialog } from '@/src/components/ui/ConfirmationDialog';
 import { OrderStatusBadge } from '@/src/components/shared/OrderStatusBadge';
 import { ProductMedia } from '@/src/components/shared/ProductMedia';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 export function VendorProductsPage() {
   const { vendor } = useOutletContext<{ vendor: Vendor }>();
-  const { products, categories, addProduct, updateProduct, deleteProduct } =
-    useMarketplaceStore();
-
-  const myProducts = products.filter((p) => p.vendorId === vendor?.id);
+  const [myProducts, setMyProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
+  useEffect(() => {
+    Promise.all([marketplaceService.listVendorProducts(), marketplaceService.listCategories()])
+      .then(([result, categoryRows]) => {
+        setMyProducts((result.items ?? []).map((row: any) => ({
+          id: row.id,
+          slug: row.slug,
+          vendorId: vendor.id,
+          categoryId: row.categoryId,
+          name: row.name,
+          brand: row.brand,
+          description: row.description,
+          highlights: row.highlights ?? [],
+          price: row.price,
+          compareAtPrice: row.compareAtPrice ?? undefined,
+          stock: row.stock,
+          sku: row.sku,
+          images: (row.images ?? []).map((image: any) => image.url ?? image),
+          rating: Number(row.rating ?? 0),
+          reviewCount: Number(row.reviewCount ?? 0),
+          status: row.status === 'ACTIVE' ? 'Active' : row.status === 'DRAFT' ? 'Draft' : row.status === 'PENDING_REVIEW' ? 'Pending Review' : 'Archived',
+          featured: row.featured,
+          trending: row.trending,
+          bestSeller: row.bestSeller,
+          createdAt: row.createdAt,
+        })));
+        setCategories(categoryRows);
+      })
+      .catch(() => toast.error('Could not load vendor products.'));
+  }, [vendor?.id]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
@@ -75,38 +102,66 @@ export function VendorProductsPage() {
     setImages((prev) => [...prev, ...urls]);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !price || Number(price) <= 0) {
       toast.error('Please enter a valid product name and NPR price.');
       return;
     }
+    const priceNumber = Number(price);
+    const compareNumber = compareAtPrice ? Number(compareAtPrice) : undefined;
     const payload = {
-      vendorId: vendor.id,
       categoryId,
       name: name.trim(),
       brand: brand.trim() || vendor.name,
       sku: sku.trim() || `SKU-${Date.now().toString().slice(-4)}`,
-      price: Number(price),
-      compareAtPrice: compareAtPrice ? Number(compareAtPrice) : undefined,
+      price: priceNumber,
+      discountPercent: compareNumber && compareNumber > priceNumber
+        ? Math.round(((compareNumber - priceNumber) / compareNumber) * 100)
+        : 0,
       stock: Math.max(0, Number(stock) || 0),
-      status,
+      status: status === 'Active' ? 'ACTIVE' : status === 'Draft' ? 'DRAFT' : status === 'Pending Review' ? 'PENDING_REVIEW' : 'ARCHIVED',
       description: description.trim() || 'Handcrafted quality item from Nepal.',
       highlights: highlights
         .split('\n')
         .map((h) => h.trim())
         .filter(Boolean),
-      images: images.length > 0 ? images : [],
+      images: [],
+      variants: [],
     };
 
-    if (editing) {
-      updateProduct(editing.id, payload);
-      toast.success('Product updated');
-    } else {
-      addProduct(payload);
-      toast.success('Product added to your store catalog');
+    try {
+      if (editing) {
+        await marketplaceService.updateVendorProduct(editing.id, payload);
+        toast.success('Product updated');
+      } else {
+        await marketplaceService.createVendorProduct(payload);
+        toast.success('Product added to your store catalog');
+      }
+      setModalOpen(false);
+      const result = await marketplaceService.listVendorProducts();
+      setMyProducts((result.items ?? []).map((row: any) => ({
+        id: row.id,
+        slug: row.slug,
+        vendorId: vendor.id,
+        categoryId: row.categoryId,
+        name: row.name,
+        brand: row.brand,
+        description: row.description,
+        highlights: row.highlights ?? [],
+        price: row.price,
+        compareAtPrice: row.compareAtPrice ?? undefined,
+        stock: row.stock,
+        sku: row.sku,
+        images: (row.images ?? []).map((image: any) => image.url ?? image),
+        rating: Number(row.rating ?? 0),
+        reviewCount: Number(row.reviewCount ?? 0),
+        status: row.status === 'ACTIVE' ? 'Active' : row.status === 'DRAFT' ? 'Draft' : row.status === 'PENDING_REVIEW' ? 'Pending Review' : 'Archived',
+        createdAt: row.createdAt,
+      })));
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error?.message || 'Could not save product.');
     }
-    setModalOpen(false);
   };
 
   const columns: Column<Product>[] = [
@@ -368,10 +423,15 @@ export function VendorProductsPage() {
         description={`Are you sure you want to remove "${deleteTarget?.name}" from your store catalog?`}
         confirmLabel="Delete"
         variant="danger"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (deleteTarget) {
-            deleteProduct(deleteTarget.id);
-            toast.success('Product deleted');
+            try {
+              await marketplaceService.archiveVendorProduct(deleteTarget.id);
+              setMyProducts((rows) => rows.filter((row) => row.id !== deleteTarget.id));
+              toast.success('Product archived');
+            } catch (error: any) {
+              toast.error(error?.response?.data?.error?.message || 'Could not archive product.');
+            }
           }
           setDeleteTarget(null);
         }}

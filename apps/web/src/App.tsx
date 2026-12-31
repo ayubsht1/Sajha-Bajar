@@ -35,6 +35,8 @@ import { AdminProductsPage } from '@/src/pages/admin/AdminProductsPage';
 import { AdminCategoriesPage } from '@/src/pages/admin/AdminCategoriesPage';
 import { AdminOrdersDisputesPage } from '@/src/pages/admin/AdminOrdersDisputesPage';
 import { AdminSettingsPage } from '@/src/pages/admin/AdminSettingsPage';
+import { RoleGuard } from '@/src/components/auth/RoleGuard';
+import { useAuthStore } from '@/src/store/useAuthStore';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -45,6 +47,11 @@ function ScrollToTop() {
 }
 
 export default function App() {
+  const initialize = useAuthStore((state) => state.initialize);
+  useEffect(() => {
+    void initialize();
+  }, [initialize]);
+
   return (
     <BrowserRouter>
       <ScrollToTop />
@@ -73,22 +80,27 @@ export default function App() {
         </Route>
 
         {/* Customer Account Portal */}
+        <Route element={<RoleGuard roles={['customer']} />}>
         <Route path="/account" element={<AccountLayout />}>
           <Route index element={<AccountProfilePage />} />
           <Route path="orders" element={<AccountOrdersPage />} />
           <Route path="payments" element={<AccountPaymentsPage />} />
           <Route path="wishlist" element={<AccountWishlistPage />} />
         </Route>
+        </Route>
 
         {/* Vendor Dashboard */}
+        <Route element={<RoleGuard roles={['vendor']} />}>
         <Route path="/vendor" element={<VendorLayout />}>
           <Route index element={<VendorOverviewPage />} />
           <Route path="products" element={<VendorProductsPage />} />
           <Route path="orders" element={<VendorOrdersPage />} />
           <Route path="settings" element={<VendorSettingsPage />} />
         </Route>
+        </Route>
 
         {/* Admin Dashboard */}
+        <Route element={<RoleGuard roles={['admin']} />}>
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<AdminOverviewPage />} />
           <Route path="vendors" element={<AdminVendorsPage />} />
@@ -97,6 +109,7 @@ export default function App() {
           <Route path="categories" element={<AdminCategoriesPage />} />
           <Route path="orders" element={<AdminOrdersDisputesPage />} />
           <Route path="settings" element={<AdminSettingsPage />} />
+        </Route>
         </Route>
 
         {/* Fallback */}

@@ -1,21 +1,37 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/src/store/useAuthStore';
-import { useMarketplaceStore } from '@/src/store/useMarketplaceStore';
 import { formatDate, formatNPR } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/Button';
 import { Textarea } from '@/src/components/ui/Input';
 import { EmptyState } from '@/src/components/ui/States';
 import { OrderStatusBadge } from '@/src/components/shared/OrderStatusBadge';
-import { PaymentInstructions } from '@/src/components/shared/PaymentInstructions';
 import { ConfirmationDialog } from '@/src/components/ui/ConfirmationDialog';
+import { marketplaceService } from '@/src/services/marketplaceService';
 
 export function AccountOrdersPage() {
   const { currentUser } = useAuthStore();
-  const { vendorOrders, submitPaymentReceipt, createDispute } =
-    useMarketplaceStore();
+  const [vendorOrders, setVendorOrders] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    marketplaceService.listCustomerOrders().then((result) => {
+      const rows = (result.items ?? []).flatMap((order: any) =>
+        (order.vendorOrders ?? []).map((vendorOrder: any) => ({
+          ...vendorOrder,
+          parentOrderId: order.id,
+          customerId: currentUser?.id,
+          vendorName: vendorOrder.vendor?.name ?? 'Store',
+          paymentStatus: 'Awaiting Payment',
+          orderStatus: vendorOrder.orderStatus,
+          total: vendorOrder.total,
+        }))
+      );
+      setVendorOrders(rows);
+      setLoading(false);
+    }).catch(() => setLoading(false));
+  }, [currentUser?.id]);
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [disputeOrderId, setDisputeOrderId] = useState<string | null>(null);
@@ -30,16 +46,14 @@ export function AccountOrdersPage() {
       toast.error('Please describe the payment or delivery issue.');
       return;
     }
-    createDispute({
-      vendorOrderId: disputeOrderId,
-      customerId: currentUser.id,
-      customerName: currentUser.name,
-      reason: disputeReason,
-    });
     setDisputeOrderId(null);
     setDisputeReason('');
-    toast.success('Payment dispute opened for Admin review');
+    toast.info('Payment dispute API is not implemented yet.');
   };
+
+  if (loading) {
+    return <p className="text-sm text-zinc-500">Loading orders...</p>;
+  }
 
   if (myOrders.length === 0) {
     return (
@@ -76,7 +90,7 @@ export function AccountOrdersPage() {
                   {vo.vendorName}
                 </p>
                 <p className="text-xs text-zinc-600">
-                  {vo.items.map((i) => `${i.productName} × ${i.quantity}`).join(', ')}
+                  {vo.items.map((i: any) => `${i.productName} × ${i.quantity}`).join(', ')}
                 </p>
               </div>
 
@@ -121,21 +135,9 @@ export function AccountOrdersPage() {
                   </div>
                 )}
 
-                <PaymentInstructions
-                  vendorOrderId={vo.id}
-                  vendorName={vo.vendorName}
-                  amountPayable={vo.total}
-                  bankDetails={vo.bankDetailsSnapshot}
-                  paymentStatus={vo.paymentStatus}
-                  paymentReceipt={vo.paymentReceipt}
-                  allowUpload
-                  onSubmitReceipt={(payload) =>
-                    submitPaymentReceipt({
-                      vendorOrderId: vo.id,
-                      ...payload,
-                    })
-                  }
-                />
+                <div className="bg-white border border-zinc-200 rounded-lg px-4 py-3 text-xs text-zinc-600">
+                  Payment proof upload is pending backend integration. Payable amount: <strong>{formatNPR(vo.total)}</strong>
+                </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <Link

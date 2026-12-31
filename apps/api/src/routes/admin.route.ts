@@ -33,6 +33,39 @@ const platformSettingsSchema = z.object({
   allowNewVendorRegistrations: z.boolean().default(true),
 });
 
+adminRouter.get('/customers', requireAuth, requireRole('ADMIN'), async (_req, res, next) => {
+  try {
+    const customers = await prisma.user.findMany({
+      where: { role: 'CUSTOMER' },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, name: true, email: true, phone: true, status: true, createdAt: true },
+    });
+    res.json({ data: customers });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.patch('/customers/:userId/status', requireAuth, requireRole('ADMIN'), async (req, res, next) => {
+  const userId = z.string().uuid().safeParse(req.params.userId);
+  const status = z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']) }).safeParse(req.body);
+  if (!userId.success || !status.success) {
+    next(new ApiError(400, 'VALIDATION_ERROR', 'Customer status validation failed.'));
+    return;
+  }
+  try {
+    const user = await prisma.user.findFirst({ where: { id: userId.data, role: 'CUSTOMER' } });
+    if (!user) throw new ApiError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found.');
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { status: status.data.status },
+    });
+    res.json({ data: { id: updated.id, name: updated.name, status: updated.status } });
+  } catch (error) {
+    next(error);
+  }
+});
+
 adminRouter.get('/settings', requireAuth, requireRole('ADMIN'), async (_req, res, next) => {
   try {
     const settings = await prisma.platformSettings.findUnique({ where: { id: 'platform' } });
