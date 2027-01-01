@@ -1,6 +1,6 @@
 # Development Progress Audit
 
-Audit date: 2026-12-31
+Audit date: 2027-01-01
 
 Progress estimates are based on implemented functionality and available verification, not file presence. Database-backed behavior is not considered runtime-verified when PostgreSQL is unavailable.
 
@@ -28,28 +28,34 @@ The manual bank-transfer workflow is implemented across the existing API and fro
 | Vendor/store management | 88% | Application review, store settings, local media, bank details, QR upload, and vendor authorization are implemented. |
 | Catalog, categories, and inventory | 90% | Search/filter/sort, catalog, variants, CRUD, inventory changes, and category management exist. |
 | Cart, checkout, and orders | 88% | Database cart, server totals, multi-vendor checkout, bank-configuration gate, order views, fulfillment, and cancellation are implemented. |
-| Manual payments | 75% | Schema/API/UI and targeted test cases are implemented and type/build checked, but database-backed tests and migration application are blocked. |
+| Manual payments | 85% | Database migration is applied; targeted checkout/payment workflows and vendor bank-management integration tests pass. Full-suite regression failures and several individual concurrency/admin-review cases remain to verify. |
 | Reviews, wishlist, disputes, notifications | 15% | Schema/UI stubs exist; verified end-to-end workflows remain incomplete. |
-| Database and migrations | 82% | Prisma schema validates and client generates; the new SQL migration could not be applied or exercised against PostgreSQL. |
-| Testing and quality automation | 42% | Typechecks/builds pass; API tests cannot connect to PostgreSQL; no browser/E2E suite or CI exists. |
+| Database and migrations | 95% | All seven Prisma migrations, including manual payments, are applied to the local PostgreSQL database; schema validation and client generation pass. Production database rollout remains unverified. |
+| Testing and quality automation | 55% | Workspace typechecks/builds and focused payment tests pass; six API test failures remain in the checkout suite; no browser/E2E suite or CI exists. |
 | Security hardening | 60% | Payment ownership, private receipt retrieval, file type/size checks, amount matching, duplicate prevention, and transactional verification are implemented; storage and broader account controls remain. |
-| Deployment readiness | 20% | Workspace builds and development setup exist; production storage, deployment pipeline, migration run, monitoring, backups, and smoke tests remain. |
+| Deployment readiness | 25% | Local migration and builds are verified; production storage, deployment pipeline, production migration rehearsal, monitoring, backups, and smoke tests remain. |
 
-**Overall project estimate: approximately 79%.** This reflects existing marketplace functionality plus this payment implementation; it is not a claim that the new payment workflow passed live database testing.
+**Overall project estimate: approximately 80%.** This reflects implemented and locally verified marketplace functionality; it does not imply that all API regressions pass or that production deployment is ready.
 
 ### Verification results
 
+- Docker Desktop is available; the existing PostgreSQL 16 container was healthy and running. Prisma connected to database `sajha_bazaar` on `localhost:5432`.
+- Migration deployment applied `20261230070000_manual_bank_transfer_payments` without resetting or deleting data. Prisma subsequently reported all seven migrations applied and the database schema up to date.
 - Workspace TypeScript typecheck (`npm.cmd run typecheck`): passed for shared, web, and API workspaces.
 - Workspace production build (`npm.cmd run build`): passed for shared, web, and API; Vite reports the existing large JavaScript chunk warning (about 1.18 MB minified).
 - `prisma validate`: passed.
-- `prisma generate`: passed on retry. The first attempt hit a transient Windows `EPERM` while replacing the query-engine DLL.
-- Targeted API tests (`cart-checkout.test.ts`, `vendor-management.test.ts`): both suites failed during setup because PostgreSQL at `localhost:5432` was unreachable; all 16 test cases were skipped.
-- `prisma migrate status`: blocked by the same unreachable PostgreSQL. The migration has not been applied or runtime-validated.
+- `prisma generate`: passed.
+- Full API test suite: **24 passed, 6 failed, 30 total**. All six failures were in `cart-checkout.test.ts`. The first checkout-cart assertion expected an estimated total of 540 but received 500. Subsequent cart/order assertions then failed, including a leftover two-vendor cart after the earlier assertion stopped the test before cleanup. These failures remain unresolved and are not established as payment regressions.
+- Focused checkout/payment tests: **3 passed**. They exercised admin checkout-pricing setup, the enabled-bank-details checkout gate, and the multi-vendor workflow including exact-amount enforcement, receipt upload validation, customer receipt access controls, rejection/retry, vendor verification/authorization, duplicate review rejection, admin payment listing/refund, payment/fulfillment separation, and refund status.
+- Vendor management API suite: **8 passed**, including bank-detail configuration, optional QR upload, and role authorization.
+- A single vendor test run with prerequisite tests filtered out returned 403 because its setup had not approved/promoted the vendor; the full vendor suite passed.
+- `git diff --check`: passed.
 - Browser/E2E testing: not run.
 
 ### Remaining work, security, and reliability
 
-- Run the new migration and API integration tests against PostgreSQL; verify multi-vendor payment, receipt ownership, rejection/retry, concurrent duplicate review, and manual refunds at runtime.
+- Resolve the checkout suite's estimated-cart-total failure and rerun all API tests. The ensuing failures may be cascading fixture state but must be rechecked after the first failure is understood.
+- Add/run explicit coverage for concurrent duplicate pending receipt submissions and administrator approval/rejection; those individual cases were not demonstrated by the focused workflow test.
 - Receipt and QR/product/vendor media use local disk. Receipt files are private in local storage but not durable/production-ready; configure private object storage or an equivalent protected persistent service before deployment.
 - Receipt images receive signature and size validation but no malware scanning; there is no automatic bank transaction verification.
 - The previous nullable `imageUrl` receipt field is retained but not returned by the API. If a database contains legacy receipt URLs pointing to public `/uploads`, those files need an operational private-storage migration/cleanup before production.
@@ -60,7 +66,11 @@ The manual bank-transfer workflow is implemented across the existing API and fro
 
 ### Deployment readiness
 
-**Not production-ready.** Before deployment, apply and verify migrations, run the database-backed tests, configure durable/private file storage, production secrets and HTTPS cookie/CORS policy, admin bootstrap, CI/CD, backups, monitoring/logging, and browser smoke tests.
+**Not production-ready.** Before deployment, resolve the failing API regression suite, rehearse migrations against the production database, configure durable/private file storage, production secrets and HTTPS cookie/CORS policy, admin bootstrap, CI/CD, backups, monitoring/logging, and browser smoke tests.
+
+### Recommended next milestone
+
+Stabilize and complete API regression verification, adding focused concurrency and administrator-review payment tests where missing. Afterward, address production deployment readiness, especially durable private receipt storage and operational migration/backup procedures.
 
 ## Earlier milestones
 
