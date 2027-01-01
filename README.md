@@ -12,23 +12,111 @@ Sajha Bazaar is organized as an npm-workspaces monorepo. The existing storefront
 
 - Node.js compatible with the workspace toolchain
 - npm
-- PostgreSQL for migrations and database-backed development
+- Docker Desktop with Docker Compose v2 (recommended for the complete development stack)
+- PostgreSQL for database-backed development
 
-## Local setup
+## Docker development environment
+
+Copy the example environment files from the repository root:
+
+```powershell
+Copy-Item .env.example .env
+Copy-Item apps\api\.env.example apps\api\.env
+```
+
+Set a local PostgreSQL username, password, and database in `.env`. Set distinct random `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` values in `apps/api/.env` (at least 32 characters each). The API database URLs in that file are overridden inside Compose to use the `postgres` service hostname. Environment files are ignored and must not be committed.
+
+Start the complete development stack:
+
+```powershell
+docker compose up --build
+```
+
+Or start it in the background:
+
+```powershell
+docker compose up -d --build
+```
+
+The services are:
+
+```text
+Browser
+  | http://localhost:3000 (Vite + React; Axios calls the host API URL)
+  v
+API container :4000  ---- DATABASE_URL host "postgres:5432" ---->  PostgreSQL 16
+  Express + Prisma                                                   |
+                                                                      +-- sajha_bazaar (development)
+                                                                      +-- sajha_bazaar_test (API tests)
+```
+
+The browser uses `VITE_API_BASE_URL` (default `http://localhost:4000/api/v1`); it must be an address reachable from the browser, not the internal Docker hostname. Vite and the API watch mounted source files for hot reload. PostgreSQL is available to host tools only on `127.0.0.1:${POSTGRES_PORT:-5432}`.
+
+Useful commands:
+
+```powershell
+# All service logs, or a single service
+docker compose logs -f
+docker compose logs -f postgres
+docker compose logs -f api
+docker compose logs -f web
+
+# Readiness/status
+docker compose ps
+docker compose exec postgres pg_isready
+Invoke-RestMethod http://localhost:4000/api/v1/health
+Invoke-WebRequest http://localhost:3000
+
+# Validate, generate, and apply tracked migrations (does not reset data)
+docker compose exec api npm run prisma:validate --workspace=@sajhabazaar/api
+docker compose exec api npm run prisma:generate --workspace=@sajhabazaar/api
+docker compose exec api npm run db:deploy --workspace=@sajhabazaar/api
+
+# Create the isolated test database once, then run API tests against it.
+# The test command applies pending migrations to sajha_bazaar_test, never the dev DB.
+docker compose run --rm test-db-init
+docker compose exec api npm test --workspace=@sajhabazaar/api
+
+# Workspace checks and interactive shells
+docker compose exec api npm run typecheck
+docker compose exec api npm run build
+docker compose exec api sh
+docker compose exec web sh
+docker compose exec postgres sh
+
+# Stop containers but preserve all named volumes and database data.
+docker compose down
+```
+
+`docker compose down` does not remove volumes. Never add `-v` when stopping a development environment. The existing `sajha_bazaar_postgres_data` volume is retained. The test database initializer only creates the configured `_test` database when it is absent; it never drops or resets a database. API tests require `TEST_DATABASE_URL` to target a distinct PostgreSQL database whose name ends in `_test`.
+
+Migrations are intentionally not run automatically on API startup. Apply committed migrations explicitly with `db:deploy`; use `db:migrate` only while developing a schema change. Dockerfiles and Compose services are for development, not production deployment.
+
+## Native local setup
 
 From the repository root:
 
 ```powershell
 npm install
-Copy-Item .env.example .env
-Copy-Item apps\api\.env.example apps\api\.env
+npm run db:up
 ```
 
-Update the local `.env` values for `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`, then set the matching `DATABASE_URL` in `apps/api/.env`. The local `.env` and `apps/api/.env` files are ignored and must not be committed.
+Set `DATABASE_URL` and `TEST_DATABASE_URL` in `apps/api/.env` to match the development database and a separate database ending in `_test`. For the Compose-managed PostgreSQL, create the test database with `docker compose run --rm test-db-init`. Then apply migrations and run the API:
 
-## Local PostgreSQL
+```powershell
+npm run prisma:validate --workspace=@sajhabazaar/api
+npm run prisma:generate --workspace=@sajhabazaar/api
+npm run db:deploy --workspace=@sajhabazaar/api
+npm run dev:api
+```
 
-Docker Compose runs the development PostgreSQL container with a persistent named volume. It does not delete existing database data when stopped.
+In another terminal, start Vite with `npm run dev:web`. Set `VITE_API_BASE_URL=http://localhost:4000/api/v1` in `apps/web/.env` if needed.
+
+The root `.env` configures Compose/PostgreSQL; `apps/api/.env` configures the API when run natively. Both are ignored by Git.
+
+## Local PostgreSQL commands
+
+These convenience scripts manage only the Compose PostgreSQL service and preserve its volume:
 
 ```powershell
 npm run db:up
@@ -93,40 +181,12 @@ Product uploads are stored in ignored `apps/api/uploads/products` for developmen
 
 Configure `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `CORS_ORIGINS` in `apps/api/.env`. Use comma-separated HTTPS origins for Vercel frontend deployments. Production should use secure, `SameSite=None` refresh cookies; local development uses secure cookies disabled and `SameSite=Lax`.
 
-Docker Compose configuration:
-
-- Database: `sajha_bazaar`
-- Host port: `5432`
-- Container: PostgreSQL 16 Alpine
-- Volume: `sajha_bazaar_postgres_data`
-- Restart policy: `unless-stopped`
-
-After the PostgreSQL container is healthy, validate and prepare Prisma:
-
-```powershell
-npm run prisma:validate --workspace=@sajhabazaar/api
-npm run prisma:generate --workspace=@sajhabazaar/api
-```
-
-Apply the tracked migrations after the local PostgreSQL instance is healthy:
-
-```powershell
-npm run db:deploy --workspace=@sajhabazaar/api
-```
-
-Run either workspace independently:
-
-```powershell
-npm run dev:web
-npm run dev:api
-```
-
-The web app uses port 3000 and the API defaults to port 4000. Set `VITE_API_BASE_URL=http://localhost:4000/api/v1` in `apps/web/.env` when running the frontend against a separate local API origin. The frontend uses Axios for authentication, catalog/stores, cart, checkout, customer/vendor/admin order views, bank transfer settings, receipt submission, and vendor/admin payment review. Dispute, wishlist, review, and some dashboard workflows remain incomplete or mock-backed.
+The frontend uses Axios for authentication, catalog/stores, cart, checkout, customer/vendor/admin order views, bank transfer settings, receipt submission, and vendor/admin payment review. Dispute, wishlist, review, and some dashboard workflows remain incomplete or mock-backed.
 
 ## Root scripts
 
 - `npm run build` — builds all workspaces that define a build script
 - `npm run typecheck` — typechecks all workspaces that define a typecheck script
-- `npm test` — runs the API integration tests against the configured PostgreSQL database
+- `npm test` — applies pending migrations to `TEST_DATABASE_URL` and runs API tests only against that isolated `_test` database
 
 See [docs/architecture.md](./docs/architecture.md), [docs/database-schema.md](./docs/database-schema.md), and [docs/development-progress.md](./docs/development-progress.md).
