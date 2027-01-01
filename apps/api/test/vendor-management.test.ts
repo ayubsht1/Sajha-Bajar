@@ -13,7 +13,7 @@ const adminEmail = 'vendor.application.admin@sajha.test';
 const testEmails = [customerEmail, secondCustomerEmail, adminEmail];
 let firstVendorId = '';
 let secondVendorId = '';
-let uploadedMediaPath: string | undefined;
+const uploadedMediaPaths: string[] = [];
 
 async function cleanTestData() {
   const vendors = await prisma.vendor.findMany({
@@ -68,7 +68,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  if (uploadedMediaPath) await unlink(uploadedMediaPath);
+  await Promise.all(uploadedMediaPaths.map((file) => unlink(file)));
   await cleanTestData();
   await prisma.$disconnect();
 });
@@ -185,9 +185,9 @@ describe('vendor applications and store management', () => {
       .send(imageBytes);
     expect(uploaded.status).toBe(201);
     expect(uploaded.body.data.url).toMatch(/^\/uploads\/vendors\//);
-    uploadedMediaPath = fileURLToPath(
+    uploadedMediaPaths.push(fileURLToPath(
       new URL(`../uploads/vendors/${path.basename(uploaded.body.data.url)}`, import.meta.url)
-    );
+    ));
 
     const invalid = await request(app)
       .put('/api/v1/vendor/me/media/banner')
@@ -195,6 +195,51 @@ describe('vendor applications and store management', () => {
       .set('Content-Type', 'image/png')
       .send(Buffer.from('not an image'));
     expect(invalid.status).toBe(400);
+  });
+
+  it('lets an approved vendor configure bank transfer details and upload an optional QR image', async () => {
+    const vendorToken = await login(secondCustomerEmail, 'StoreTestPassword123');
+    const saved = await request(app)
+      .put('/api/v1/vendor/me/bank-details')
+      .set('Authorization', `Bearer ${vendorToken}`)
+      .send({
+        bankName: 'Sajha Test Bank',
+        accountHolderName: 'Second Store Owner',
+        accountNumber: 'TEST-ACCOUNT-002',
+        branchName: 'Kathmandu',
+        paymentNote: 'Use the order number as the transfer note.',
+        enabled: true,
+      });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data.enabled).toBe(true);
+
+    const imageBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=',
+      'base64'
+    );
+    const uploaded = await request(app)
+      .put('/api/v1/vendor/me/bank-details/qr')
+      .set('Authorization', `Bearer ${vendorToken}`)
+      .set('Content-Type', 'image/png')
+      .send(imageBytes);
+    expect(uploaded.status).toBe(201);
+    expect(uploaded.body.data.qrCodeUrl).toMatch(/^\/uploads\/vendors\//);
+    uploadedMediaPaths.push(fileURLToPath(
+      new URL(`../uploads/vendors/${path.basename(uploaded.body.data.qrCodeUrl)}`, import.meta.url)
+    ));
+
+    const customerToken = await login(customerEmail, 'StoreTestPassword123');
+    const forbidden = await request(app)
+      .put('/api/v1/vendor/me/bank-details')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        bankName: 'Unauthorized Bank',
+        accountHolderName: 'Unauthorized User',
+        accountNumber: 'NOPE',
+        branchName: 'Nowhere',
+        enabled: true,
+      });
+    expect(forbidden.status).toBe(403);
   });
 
   it('restricts admin store management and vendor application access', async () => {

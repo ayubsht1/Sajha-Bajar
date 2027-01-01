@@ -8,13 +8,18 @@ import { Button } from '@/src/components/ui/Button';
 import { Input, Select, Textarea } from '@/src/components/ui/Input';
 import { DataTable, type Column } from '@/src/components/ui/DataTable';
 import { OrderStatusBadge } from '@/src/components/shared/OrderStatusBadge';
-import { marketplaceService } from '@/src/services/marketplaceService';
+import { marketplaceService, paymentStatusLabel } from '@/src/services/marketplaceService';
 
 export function VendorOrdersPage() {
   const { vendor } = useOutletContext<{ vendor: Vendor }>();
   const [vendorOrders, setVendorOrders] = useState<VendorOrder[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loadingOrders, setLoadingOrders] = useState(true);
   useEffect(() => {
-    marketplaceService.listVendorOrders().then((result) => {
+    setLoadingOrders(true);
+    marketplaceService.listVendorOrders(page, 20).then((result) => {
+      setTotalPages(result.totalPages ?? 1);
       setVendorOrders((result.items ?? []).map((row: any) => ({
         id: row.id,
         parentOrderId: row.parentOrderId,
@@ -39,20 +44,26 @@ export function VendorOrdersPage() {
         total: row.total,
         commissionRate: row.commissionRate,
         commissionAmount: row.commissionAmount,
-        paymentStatus: 'Awaiting Payment',
+        paymentStatus: paymentStatusLabel(row.paymentStatus),
         orderStatus: row.orderStatus === 'PENDING' ? 'Pending' : row.orderStatus === 'CONFIRMED' ? 'Confirmed' : row.orderStatus === 'PROCESSING' ? 'Processing' : row.orderStatus === 'SHIPPED' ? 'Shipped' : row.orderStatus === 'DELIVERED' ? 'Delivered' : 'Cancelled',
-        bankDetailsSnapshot: { bankName: '', accountHolderName: '', accountNumber: '', branchName: '' },
+        bankDetailsSnapshot: row.bankDetailsSnapshot ?? { bankName: '', accountHolderName: '', accountNumber: '', branchName: '' },
+        paymentReceipt: row.paymentReceipt ?? undefined,
+        paymentReceipts: row.paymentReceipts ?? [],
+        paymentEvents: row.paymentEvents ?? [],
         trackingNumber: row.trackingNumber ?? undefined,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       })));
-    }).catch(() => toast.error('Could not load vendor orders.'));
-  }, [vendor?.id, vendor?.name]);
+    }).catch(() => toast.error('Could not load vendor orders.'))
+      .finally(() => setLoadingOrders(false));
+  }, [vendor?.id, vendor?.name, page]);
 
   const [filterPayment, setFilterPayment] = useState<string>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [trackingDraft, setTrackingDraft] = useState('');
+  const [paymentImageUrl, setPaymentImageUrl] = useState<string | null>(null);
+  const [reviewingPayment, setReviewingPayment] = useState(false);
 
   const myOrders = vendorOrders
     .filter((vo) => vo.vendorId === vendor?.id)
@@ -61,6 +72,23 @@ export function VendorOrdersPage() {
     );
 
   const selectedOrder = vendorOrders.find((o) => o.id === selectedOrderId) || null;
+
+  useEffect(() => {
+    if (!selectedOrder?.paymentReceipt?.id) {
+      setPaymentImageUrl(null);
+      return;
+    }
+    let imageUrl: string | null = null;
+    marketplaceService.getVendorPaymentReceiptFile(selectedOrder.paymentReceipt.id)
+      .then((url) => {
+        imageUrl = url;
+        setPaymentImageUrl(url);
+      })
+      .catch(() => toast.error('Could not load private payment receipt.'));
+    return () => {
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
+    };
+  }, [selectedOrder?.paymentReceipt?.id]);
 
   const columns: Column<VendorOrder>[] = [
     {
@@ -150,13 +178,24 @@ export function VendorOrdersPage() {
         </span>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={myOrders}
-        rowKey={(r) => r.id}
-        emptyTitle="No orders match this filter"
-        emptyDescription="Incoming sub-orders and uploaded payment slips appear here."
-      />
+      {loadingOrders ? (
+        <p className="text-sm text-zinc-500">Loading vendor orders...</p>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={myOrders}
+          rowKey={(r) => r.id}
+          emptyTitle="No orders match this filter"
+          emptyDescription="Incoming sub-orders and uploaded payment slips appear here."
+        />
+      )}
+      {!loadingOrders && totalPages > 1 && (
+        <div className="flex justify-end items-center gap-3 text-xs">
+          <button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)} className="disabled:opacity-40">Previous</button>
+          <span>Page {page} of {totalPages}</span>
+          <button type="button" disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)} className="disabled:opacity-40">Next</button>
+        </div>
+      )}
 
       {/* Order & Payment Receipt Inspection Modal */}
       {selectedOrder && (
@@ -303,11 +342,13 @@ export function VendorOrdersPage() {
 
                   {selectedOrder.paymentReceipt ? (
                     <div className="space-y-3">
-                      <img
-                        src={selectedOrder.paymentReceipt.imageUrl}
-                        alt="Customer bank transfer slip"
-                        className="w-full max-h-72 object-contain rounded-xl border border-zinc-200 bg-zinc-50"
-                      />
+                      {paymentImageUrl && (
+                        <img
+                          src={paymentImageUrl}
+                          alt="Customer bank transfer slip"
+                          className="w-full max-h-72 object-contain rounded-xl border border-zinc-200 bg-zinc-50"
+                        />
+                      )}
                       <div className="text-xs space-y-1 bg-zinc-50 border border-zinc-200 rounded-lg p-3">
                         <p>
                           Ref:{' '}
@@ -318,6 +359,13 @@ export function VendorOrdersPage() {
                         <p className="text-zinc-500">
                           Submitted {formatDateTime(selectedOrder.paymentReceipt.submittedAt)}
                         </p>
+                        {selectedOrder.paymentReceipt.paymentAmount != null && (
+                          <p className="text-zinc-500">
+                            Amount {formatNPR(selectedOrder.paymentReceipt.paymentAmount)}
+                            {selectedOrder.paymentReceipt.transactionDate &&
+                              ` · ${formatDateTime(selectedOrder.paymentReceipt.transactionDate)}`}
+                          </p>
+                        )}
                         {selectedOrder.paymentReceipt.note && (
                           <p className="text-zinc-700 pt-1">
                             Note: {selectedOrder.paymentReceipt.note}
@@ -325,7 +373,81 @@ export function VendorOrdersPage() {
                         )}
                       </div>
 
-                      <div className="text-xs text-zinc-500">Payment receipt management is pending backend integration.</div>
+                      {selectedOrder.paymentReceipt.status === 'PENDING_VERIFICATION' && (
+                        <>
+                          <Textarea
+                            label="Rejection reason (required to reject)"
+                            rows={2}
+                            value={rejectReason}
+                            onChange={(e) => setRejectReason(e.target.value)}
+                          />
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              loading={reviewingPayment}
+                              onClick={async () => {
+                                if (!rejectReason.trim()) {
+                                  toast.error('Provide a rejection reason.');
+                                  return;
+                                }
+                                setReviewingPayment(true);
+                                try {
+                                  const receipt = await marketplaceService.reviewVendorPayment(
+                                    selectedOrder.paymentReceipt!.id,
+                                    'reject',
+                                    rejectReason
+                                  );
+                                  setVendorOrders((rows) => rows.map((row) => row.id === selectedOrder.id
+                                    ? { ...row, paymentStatus: 'Rejected', paymentReceipt: receipt }
+                                    : row));
+                                  toast.success('Payment rejected; the customer can resubmit proof.');
+                                } catch (error: any) {
+                                  toast.error(error?.response?.data?.error?.message || 'Could not reject payment.');
+                                } finally {
+                                  setReviewingPayment(false);
+                                }
+                              }}
+                            >
+                              Reject
+                            </Button>
+                            <Button
+                              size="sm"
+                              loading={reviewingPayment}
+                              onClick={async () => {
+                                setReviewingPayment(true);
+                                try {
+                                  const receipt = await marketplaceService.reviewVendorPayment(
+                                    selectedOrder.paymentReceipt!.id,
+                                    'verify'
+                                  );
+                                  setVendorOrders((rows) => rows.map((row) => row.id === selectedOrder.id
+                                    ? { ...row, paymentStatus: 'Verified', paymentReceipt: receipt }
+                                    : row));
+                                  toast.success('Payment verified');
+                                } catch (error: any) {
+                                  toast.error(error?.response?.data?.error?.message || 'Could not verify payment.');
+                                } finally {
+                                  setReviewingPayment(false);
+                                }
+                              }}
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Verify Payment
+                            </Button>
+                          </div>
+                        </>
+                      )}
+                      {(selectedOrder.paymentReceipts?.length ?? 0) > 1 && (
+                        <div className="border-t border-zinc-200 pt-3 space-y-1">
+                          <p className="text-xs font-semibold text-zinc-600">Submission history</p>
+                          {selectedOrder.paymentReceipts?.map((receipt) => (
+                            <p key={receipt.id} className="text-xs text-zinc-500">
+                              {receipt.referenceNumber} · {receipt.status} · {formatDateTime(receipt.submittedAt)}
+                            </p>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="p-8 text-center border border-dashed border-zinc-200 rounded-xl bg-zinc-50 text-xs text-zinc-500">

@@ -48,6 +48,14 @@ export const storeProfileSchema = z.object({
 const mediaParamsSchema = z.object({
   kind: z.enum(['logo', 'banner']),
 });
+const bankDetailsSchema = z.object({
+  bankName: z.string().trim().min(2).max(150),
+  accountHolderName: z.string().trim().min(2).max(150),
+  accountNumber: z.string().trim().min(2).max(100),
+  branchName: z.string().trim().min(2).max(150),
+  paymentNote: z.string().trim().max(1000).nullable().optional(),
+  enabled: z.boolean(),
+});
 
 function slugify(value: string) {
   const slug = value
@@ -278,6 +286,83 @@ vendorRouter.get('/me', requireAuth, requireRole('VENDOR'), async (req, res, nex
   try {
     const vendor = await findApprovedOwnerVendor(req.auth!.userId);
     res.json({ data: storeResponse(vendor) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+vendorRouter.get('/me/bank-details', requireAuth, requireRole('VENDOR'), async (req, res, next) => {
+  try {
+    const vendor = await findApprovedOwnerVendor(req.auth!.userId);
+    const bankDetails = await prisma.vendorBankDetails.findUnique({ where: { vendorId: vendor.id } });
+    res.json({ data: bankDetails });
+  } catch (error) {
+    next(error);
+  }
+});
+
+vendorRouter.put(
+  '/me/bank-details',
+  requireAuth,
+  requireRole('VENDOR'),
+  validateRequest(bankDetailsSchema),
+  async (req, res, next) => {
+    try {
+      const vendor = await findApprovedOwnerVendor(req.auth!.userId);
+      const input = res.locals.validatedRequest as z.infer<typeof bankDetailsSchema>;
+      const bankDetails = await prisma.vendorBankDetails.upsert({
+        where: { vendorId: vendor.id },
+        create: { ...input, vendorId: vendor.id },
+        update: input,
+      });
+      res.json({ data: bankDetails });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+vendorRouter.put(
+  '/me/bank-details/qr',
+  requireAuth,
+  requireRole('VENDOR'),
+  express.raw({ type: () => true, limit: '5mb' }),
+  async (req, res, next) => {
+    try {
+      const vendor = await findApprovedOwnerVendor(req.auth!.userId);
+      if (!Buffer.isBuffer(req.body)) throw new ApiError(400, 'INVALID_IMAGE', 'Upload a PNG, JPEG, or WebP QR image.');
+      const existing = await prisma.vendorBankDetails.findUnique({
+        where: { vendorId: vendor.id },
+        select: { id: true },
+      });
+      if (!existing) throw new ApiError(409, 'BANK_DETAILS_REQUIRED', 'Save bank details before uploading the QR code.');
+      const url = await saveUploadedImage(
+        req.body,
+        req.get('content-type')?.split(';')[0]?.trim(),
+        'vendors',
+        'bank-qr'
+      );
+      const bankDetails = await prisma.vendorBankDetails.updateMany({
+        where: { vendorId: vendor.id },
+        data: { qrCodeUrl: url },
+      });
+      if (bankDetails.count !== 1) throw new ApiError(409, 'BANK_DETAILS_REQUIRED', 'Bank details changed during the QR upload.');
+      res.status(201).json({ data: { qrCodeUrl: url } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+vendorRouter.delete('/me/bank-details/qr', requireAuth, requireRole('VENDOR'), async (req, res, next) => {
+  try {
+    const vendor = await findApprovedOwnerVendor(req.auth!.userId);
+    const result = await prisma.vendorBankDetails.updateMany({
+      where: { vendorId: vendor.id },
+      data: { qrCodeUrl: null },
+    });
+    if (result.count !== 1) throw new ApiError(404, 'BANK_DETAILS_NOT_FOUND', 'Save bank details before removing the QR code.');
+    res.status(204).send();
   } catch (error) {
     next(error);
   }

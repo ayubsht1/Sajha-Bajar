@@ -8,8 +8,10 @@ import { Button } from '@/src/components/ui/Button';
 import { Textarea } from '@/src/components/ui/Input';
 import { EmptyState } from '@/src/components/ui/States';
 import { OrderStatusBadge } from '@/src/components/shared/OrderStatusBadge';
+import { PaymentInstructions } from '@/src/components/shared/PaymentInstructions';
 import { ConfirmationDialog } from '@/src/components/ui/ConfirmationDialog';
-import { marketplaceService } from '@/src/services/marketplaceService';
+import { marketplaceService, paymentStatusLabel } from '@/src/services/marketplaceService';
+import type { BankDetails } from '@/src/types';
 
 export function AccountOrdersPage() {
   const { currentUser } = useAuthStore();
@@ -23,7 +25,7 @@ export function AccountOrdersPage() {
           parentOrderId: order.id,
           customerId: currentUser?.id,
           vendorName: vendorOrder.vendor?.name ?? 'Store',
-          paymentStatus: 'Awaiting Payment',
+          paymentStatus: paymentStatusLabel(vendorOrder.paymentStatus),
           orderStatus: vendorOrder.orderStatus,
           total: vendorOrder.total,
         }))
@@ -135,9 +137,28 @@ export function AccountOrdersPage() {
                   </div>
                 )}
 
-                <div className="bg-white border border-zinc-200 rounded-lg px-4 py-3 text-xs text-zinc-600">
-                  Payment proof upload is pending backend integration. Payable amount: <strong>{formatNPR(vo.total)}</strong>
-                </div>
+                <PaymentInstructions
+                  vendorOrderId={vo.id}
+                  vendorName={vo.vendorName}
+                  amountPayable={vo.total}
+                  bankDetails={vo.bankDetailsSnapshot as BankDetails}
+                  paymentStatus={vo.paymentStatus}
+                  paymentReceipt={vo.paymentReceipt}
+                  allowUpload
+                  onSubmitReceipt={async (payload) => {
+                    await marketplaceService.submitPaymentReceipt(vo.id, payload);
+                    const result = await marketplaceService.listCustomerOrders();
+                    setVendorOrders((result.items ?? []).flatMap((order: any) =>
+                      (order.vendorOrders ?? []).map((vendorOrder: any) => ({
+                        ...vendorOrder,
+                        parentOrderId: order.id,
+                        customerId: currentUser?.id,
+                        vendorName: vendorOrder.vendor?.name ?? 'Store',
+                        paymentStatus: paymentStatusLabel(vendorOrder.paymentStatus),
+                      }))
+                    ));
+                  }}
+                />
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <Link

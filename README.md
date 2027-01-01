@@ -59,8 +59,18 @@ The API uses bearer access tokens and HttpOnly refresh-token cookies.
 - `POST /api/v1/admin/vendors/:vendorId/approve` - approve a vendor (administrator only).
 - `POST /api/v1/admin/vendors/:vendorId/reject` - reject a pending application with a reason (administrator only).
 - `PATCH /api/v1/admin/vendors/:vendorId` - update a store profile (administrator only).
+- `GET /api/v1/vendor/me/bank-details` and `PUT /api/v1/vendor/me/bank-details` - view or save approved vendor bank details and toggle bank transfer.
+- `PUT /api/v1/vendor/me/bank-details/qr` and `DELETE /api/v1/vendor/me/bank-details/qr` - upload/remove an optional PNG, JPEG, or WebP QR image (5 MB max).
+- `POST /api/v1/orders/:vendorOrderId/payment-receipts` - customer submits a transfer reference, exact amount, transaction date, note, and receipt image as a raw image request.
+- `GET /api/v1/orders/payment-receipts/:receiptId/file` - customer retrieves only their own private receipt.
+- `GET /api/v1/vendor/payments` and `POST /api/v1/vendor/payments/:receiptId/review` - vendor lists its submissions and approves/rejects its own pending receipts.
+- `GET /api/v1/vendor/payments/:receiptId/file` - owning vendor retrieves the private receipt.
+- `GET /api/v1/admin/payments`, `POST /api/v1/admin/payments/:receiptId/review`, and `GET /api/v1/admin/payments/:receiptId/file` - administrator payment review and proof access.
+- `POST /api/v1/admin/payments/vendor-orders/:vendorOrderId/refund` - record an externally confirmed refund (administrator only).
 
-Vendor application status is `PENDING`, `APPROVED`, or `REJECTED`; operational store status remains `ACTIVE`, `PENDING_APPROVAL`, or `SUSPENDED`. Store media is currently saved under ignored `apps/api/uploads` and served from `/uploads`. This local disk storage is suitable for development; configure persistent Render disk or external object storage before production use.
+Payment status is independent of fulfillment status: `UNPAID`, `PENDING_VERIFICATION`, `VERIFIED`, `REJECTED`, and `REFUNDED`. The customer must submit the exact server-calculated vendor-order total. Rejected proof can be resubmitted with a new reference; prior attempts and review events remain in history. Checkout is blocked until every cart vendor has enabled bank transfer. No payment gateway or automatic bank verification is included.
+
+Vendor application status is `PENDING`, `APPROVED`, or `REJECTED`; operational store status remains `ACTIVE`, `PENDING_APPROVAL`, or `SUSPENDED`. Store, product, and QR media is saved under ignored `apps/api/uploads` and served from `/uploads`. Payment receipts are stored separately under ignored `apps/api/private-uploads/payment-receipts` and served only through authenticated, ownership-checked routes. All media currently uses local disk for development and is not production-durable; configure persistent storage and retain private receipt access controls before production.
 
 ## Product catalog and inventory API
 
@@ -98,10 +108,10 @@ npm run prisma:validate --workspace=@sajhabazaar/api
 npm run prisma:generate --workspace=@sajhabazaar/api
 ```
 
-The initial migration should be created only after Prisma validation succeeds:
+Apply the tracked migrations after the local PostgreSQL instance is healthy:
 
 ```powershell
-npm run db:migrate --workspace=@sajhabazaar/api
+npm run db:deploy --workspace=@sajhabazaar/api
 ```
 
 Run either workspace independently:
@@ -111,7 +121,7 @@ npm run dev:web
 npm run dev:api
 ```
 
-The web app uses port 3000 and the API defaults to port 4000. Set `VITE_API_BASE_URL=http://localhost:4000/api/v1` in `apps/web/.env` when running the frontend against a separate local API origin. The frontend now uses the Axios API client for authentication, refresh, catalog/stores, cart, checkout, addresses, customer/vendor/admin order views, and supported vendor/admin management. Payment receipt, dispute, wishlist, and review workflows remain pending backend integration.
+The web app uses port 3000 and the API defaults to port 4000. Set `VITE_API_BASE_URL=http://localhost:4000/api/v1` in `apps/web/.env` when running the frontend against a separate local API origin. The frontend uses Axios for authentication, catalog/stores, cart, checkout, customer/vendor/admin order views, bank transfer settings, receipt submission, and vendor/admin payment review. Dispute, wishlist, review, and some dashboard workflows remain incomplete or mock-backed.
 
 ## Root scripts
 

@@ -3,7 +3,6 @@ import { useOutletContext } from 'react-router-dom';
 import { Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Vendor, VendorStatus } from '@/src/types';
-import { fileToDataUrl } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/Button';
 import { Input, Select, Textarea } from '@/src/components/ui/Input';
 import { VendorQrCode } from '@/src/components/shared/VendorQrCode';
@@ -30,16 +29,28 @@ export function VendorSettingsPage() {
   const [branchName, setBranchName] = useState(vendor.bankDetails.branchName);
   const [paymentNote, setPaymentNote] = useState(vendor.bankDetails.paymentNote || '');
   const [qrCodeUrl, setQrCodeUrl] = useState(vendor.bankDetails.qrCodeUrl || '');
+  const [paymentsEnabled, setPaymentsEnabled] = useState(vendor.bankDetails.enabled ?? false);
+  const [savingBank, setSavingBank] = useState(false);
 
   useEffect(() => {
-    marketplaceService.getVendorStore().then((row) => {
-      setName(row.name);
-      setTagline(row.tagline);
-      setDescription(row.description);
-      setCity(row.city);
-      setEmail(row.email);
-      setPhone(row.phone);
-    }).catch(() => toast.error('Could not load approved vendor store.'));
+    Promise.all([marketplaceService.getVendorStore(), marketplaceService.getVendorBankDetails()])
+      .then(([row, bank]) => {
+        setName(row.name);
+        setTagline(row.tagline);
+        setDescription(row.description);
+        setCity(row.city);
+        setEmail(row.email);
+        setPhone(row.phone);
+        if (bank) {
+          setBankName(bank.bankName);
+          setAccountHolderName(bank.accountHolderName);
+          setAccountNumber(bank.accountNumber);
+          setBranchName(bank.branchName);
+          setPaymentNote(bank.paymentNote || '');
+          setQrCodeUrl(bank.qrCodeUrl || '');
+          setPaymentsEnabled(bank.enabled);
+        }
+      }).catch(() => toast.error('Could not load vendor settings.'));
   }, []);
 
   const handleSaveStore = async (e: React.FormEvent) => {
@@ -59,17 +70,64 @@ export function VendorSettingsPage() {
     }
   };
 
-  const handleSaveBank = (e: React.FormEvent) => {
+  const saveBankDetails = async () => {
+    setSavingBank(true);
+    try {
+      const bank = await marketplaceService.updateVendorBankDetails({
+        bankName: bankName.trim(),
+        accountHolderName: accountHolderName.trim(),
+        accountNumber: accountNumber.trim(),
+        branchName: branchName.trim(),
+        paymentNote: paymentNote.trim() || null,
+        enabled: paymentsEnabled,
+      });
+      setPaymentsEnabled(bank.enabled);
+      toast.success('Bank transfer settings saved');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error?.message || 'Could not save bank details.');
+      throw error;
+    } finally {
+      setSavingBank(false);
+    }
+  };
+
+  const handleSaveBank = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.info('Bank details API is not implemented yet.');
+    try {
+      await saveBankDetails();
+    } catch {
+      // The save helper already reports the API error.
+    }
   };
 
   const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const dataUrl = await fileToDataUrl(file);
-    setQrCodeUrl(dataUrl);
-    toast.success('QR image ready — click Save Bank Details');
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      toast.error('Upload a PNG, JPEG, or WebP QR image no larger than 5 MB.');
+      return;
+    }
+    try {
+      if (!bankName.trim() || !accountHolderName.trim() || !accountNumber.trim() || !branchName.trim()) {
+        toast.error('Save complete bank details before uploading a QR code.');
+        return;
+      }
+      await marketplaceService.updateVendorBankDetails({
+        bankName: bankName.trim(),
+        accountHolderName: accountHolderName.trim(),
+        accountNumber: accountNumber.trim(),
+        branchName: branchName.trim(),
+        paymentNote: paymentNote.trim() || null,
+        enabled: paymentsEnabled,
+      });
+      const uploaded = await marketplaceService.uploadVendorBankQr(file);
+      setQrCodeUrl(uploaded.qrCodeUrl);
+      toast.success('Bank QR code uploaded');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error?.message || 'Could not upload bank QR code.');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   return (
@@ -99,6 +157,15 @@ export function VendorSettingsPage() {
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
+        <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700">
+          <input
+            type="checkbox"
+            checked={paymentsEnabled}
+            onChange={(e) => setPaymentsEnabled(e.target.checked)}
+            className="accent-[#0F5132]"
+          />
+          Enable bank transfer payments
+        </label>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Input label="Contact Email" value={email} onChange={(e) => setEmail(e.target.value)} />
           <Input label="Phone Number" value={phone} onChange={(e) => setPhone(e.target.value)} />
@@ -172,7 +239,7 @@ export function VendorSettingsPage() {
               <span>Upload Custom Bank QR Image</span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/png,image/jpeg,image/webp"
                 onChange={handleQrUpload}
                 className="sr-only"
               />
@@ -190,7 +257,15 @@ export function VendorSettingsPage() {
             {qrCodeUrl && (
               <button
                 type="button"
-                onClick={() => setQrCodeUrl('')}
+                onClick={async () => {
+                  try {
+                    await marketplaceService.removeVendorBankQr();
+                    setQrCodeUrl('');
+                    toast.success('Bank QR code removed');
+                  } catch (error: any) {
+                    toast.error(error?.response?.data?.error?.message || 'Could not remove bank QR code.');
+                  }
+                }}
                 className="text-xs text-zinc-500 hover:text-red-600"
               >
                 Remove custom QR
@@ -200,7 +275,7 @@ export function VendorSettingsPage() {
         </div>
 
         <div className="flex justify-end pt-2 border-t border-zinc-100">
-          <Button type="submit" size="sm">
+          <Button type="submit" size="sm" loading={savingBank}>
             Save Bank Details
           </Button>
         </div>

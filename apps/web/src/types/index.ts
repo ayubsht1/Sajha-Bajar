@@ -4,7 +4,8 @@ export type PaymentStatus =
   | 'Awaiting Payment'
   | 'Verification Pending'
   | 'Verified'
-  | 'Rejected';
+  | 'Rejected'
+  | 'Refunded';
 
 export type OrderStatus =
   | 'Pending'
@@ -25,8 +26,9 @@ export interface BankDetails {
   accountHolderName: string;
   accountNumber: string;
   branchName: string;
-  qrCodeUrl?: string; // Custom uploaded data URL or generated SVG fallback key
+  qrCodeUrl?: string | null;
   paymentNote?: string;
+  enabled?: boolean;
 }
 
 export interface Vendor {
@@ -145,9 +147,13 @@ export interface CartItem {
 export interface PaymentReceipt {
   id: string;
   vendorOrderId: string;
-  imageUrl: string;
+  fileUrl?: string | null;
   fileName: string;
   referenceNumber: string;
+  paymentAmount?: number | null;
+  transactionDate?: string | null;
+  status?: string;
+  imageUrl?: string;
   submittedAt: string;
   note?: string;
   verifiedAt?: string;
@@ -168,6 +174,7 @@ export interface OrderItem {
 
 export interface VendorOrder {
   id: string;
+  orderNumber?: string;
   parentOrderId: string;
   vendorId: string;
   vendorName: string;
@@ -186,6 +193,16 @@ export interface VendorOrder {
   orderStatus: OrderStatus;
   bankDetailsSnapshot: BankDetails;
   paymentReceipt?: PaymentReceipt;
+  paymentReceipts?: PaymentReceipt[];
+  paymentEvents?: Array<{
+    id: string;
+    action: string;
+    fromStatus: string | null;
+    toStatus: string;
+    note?: string | null;
+    createdAt: string;
+    actor: { id: string; name: string; role: string };
+  }>;
   trackingNumber?: string;
   createdAt: string;
   updatedAt: string;

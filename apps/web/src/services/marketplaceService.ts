@@ -1,4 +1,4 @@
-import type { Category, Product, Vendor } from '@/src/types';
+import type { Category, PaymentStatus, Product, Vendor } from '@/src/types';
 import { api } from './api';
 
 export interface ProductQueryParams {
@@ -10,6 +10,17 @@ export interface ProductQueryParams {
   sortBy?: 'popular' | 'price-asc' | 'price-desc' | 'newest';
   page?: number;
   pageSize?: number;
+}
+
+export function paymentStatusLabel(status: string): PaymentStatus {
+  const labels: Record<string, PaymentStatus> = {
+    UNPAID: 'Awaiting Payment',
+    PENDING_VERIFICATION: 'Verification Pending',
+    VERIFIED: 'Verified',
+    REJECTED: 'Rejected',
+    REFUNDED: 'Refunded',
+  };
+  return labels[status] ?? 'Awaiting Payment';
 }
 
 function mapProduct(raw: Record<string, any>): Product {
@@ -271,6 +282,34 @@ export const marketplaceService = {
     return response.data.data;
   },
 
+  async getVendorBankDetails() {
+    const response = await api.get('/vendor/me/bank-details');
+    return response.data.data;
+  },
+
+  async updateVendorBankDetails(payload: {
+    bankName: string;
+    accountHolderName: string;
+    accountNumber: string;
+    branchName: string;
+    paymentNote: string | null;
+    enabled: boolean;
+  }) {
+    const response = await api.put('/vendor/me/bank-details', payload);
+    return response.data.data;
+  },
+
+  async uploadVendorBankQr(file: File) {
+    const response = await api.put('/vendor/me/bank-details/qr', file, {
+      headers: { 'Content-Type': file.type },
+    });
+    return response.data.data;
+  },
+
+  async removeVendorBankQr() {
+    await api.delete('/vendor/me/bank-details/qr');
+  },
+
   async getVendorApplication() {
     const response = await api.get('/vendor/applications/me');
     return response.data.data;
@@ -288,6 +327,63 @@ export const marketplaceService = {
 
   async updateVendorOrderStatus(vendorOrderId: string, status: string, trackingNumber?: string) {
     const response = await api.patch(`/vendor/orders/${vendorOrderId}/status`, { status, trackingNumber });
+    return response.data.data;
+  },
+
+  async submitPaymentReceipt(
+    vendorOrderId: string,
+    input: { file: File; referenceNumber: string; paymentAmount: number; transactionDate: string; note?: string }
+  ) {
+    const response = await api.post(`/orders/${vendorOrderId}/payment-receipts`, input.file, {
+      headers: {
+        'Content-Type': input.file.type,
+        'X-Transaction-Reference': input.referenceNumber,
+        'X-Payment-Amount': String(input.paymentAmount),
+        'X-Transaction-Date': input.transactionDate,
+        'X-Payment-Note': input.note ?? '',
+        'X-File-Name': encodeURIComponent(input.file.name),
+      },
+    });
+    return response.data.data;
+  },
+
+  async getCustomerPaymentReceiptFile(receiptId: string): Promise<string> {
+    const response = await api.get(`/orders/payment-receipts/${receiptId}/file`, { responseType: 'blob' });
+    return URL.createObjectURL(response.data);
+  },
+
+  async listVendorPayments(page = 1, pageSize = 50) {
+    const response = await api.get('/vendor/payments', { params: { page, pageSize } });
+    return response.data.data;
+  },
+
+  async getVendorPaymentReceiptFile(receiptId: string): Promise<string> {
+    const response = await api.get(`/vendor/payments/${receiptId}/file`, { responseType: 'blob' });
+    return URL.createObjectURL(response.data);
+  },
+
+  async reviewVendorPayment(receiptId: string, action: 'verify' | 'reject', reason?: string) {
+    const response = await api.post(`/vendor/payments/${receiptId}/review`, { action, reason });
+    return response.data.data;
+  },
+
+  async listAdminPayments(page = 1, pageSize = 50) {
+    const response = await api.get('/admin/payments', { params: { page, pageSize } });
+    return response.data.data;
+  },
+
+  async getAdminPaymentReceiptFile(receiptId: string): Promise<string> {
+    const response = await api.get(`/admin/payments/${receiptId}/file`, { responseType: 'blob' });
+    return URL.createObjectURL(response.data);
+  },
+
+  async reviewAdminPayment(receiptId: string, action: 'verify' | 'reject', reason?: string) {
+    const response = await api.post(`/admin/payments/${receiptId}/review`, { action, reason });
+    return response.data.data;
+  },
+
+  async refundAdminVendorOrder(vendorOrderId: string, reason: string) {
+    const response = await api.post(`/admin/payments/vendor-orders/${vendorOrderId}/refund`, { reason });
     return response.data.data;
   },
 

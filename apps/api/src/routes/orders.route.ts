@@ -182,7 +182,13 @@ ordersRouter.post('/:orderId/cancel', validateRequest(orderParamsSchema, 'params
         include: { vendorOrders: { include: { items: true } } },
       });
       if (!order) throw new ApiError(404, 'ORDER_NOT_FOUND', 'Order not found.');
-      if (order.status !== 'PENDING' || order.vendorOrders.some((vendorOrder) => vendorOrder.orderStatus !== 'PENDING')) {
+      if (
+        order.status !== 'PENDING' ||
+        order.vendorOrders.some((vendorOrder) =>
+          vendorOrder.orderStatus !== 'PENDING' ||
+          !['UNPAID', 'REJECTED'].includes(vendorOrder.paymentStatus)
+        )
+      ) {
         throw new ApiError(409, 'ORDER_NOT_CANCELLABLE', 'Only orders that are still pending can be cancelled.');
       }
 

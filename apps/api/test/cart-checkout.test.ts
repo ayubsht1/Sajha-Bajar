@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
+import { unlink } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 
@@ -24,6 +26,7 @@ let variantId = '';
 let rollbackProductId = '';
 let concurrentProductId = '';
 let originalSettings: Prisma.PlatformSettings | null = null;
+const uploadedReceiptPaths: string[] = [];
 
 async function cleanTestData() {
   const users = await prisma.user.findMany({
@@ -98,6 +101,15 @@ async function createVendor(ownerId: string, index: number) {
       status: 'ACTIVE',
       applicationStatus: 'APPROVED',
       approvedAt: new Date(),
+      bankDetails: {
+        create: {
+          bankName: 'Test Bank',
+          accountHolderName: owner.name,
+          accountNumber: `TEST-${index}`,
+          branchName: 'Kathmandu',
+          enabled: true,
+        },
+      },
     },
   });
 }
@@ -230,6 +242,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await Promise.all(uploadedReceiptPaths.map((file) => unlink(file)));
   await cleanTestData();
   if (originalSettings) {
     const {
@@ -368,6 +381,25 @@ describe('shopping cart and checkout', () => {
     expect((await addItem(token, draft.id, 1)).status).toBe(409);
   });
 
+  it('blocks checkout unless every vendor has enabled bank transfer details', async () => {
+    const token = await login(emails[0]);
+    const address = await prisma.address.findFirstOrThrow({ where: { userId: customerId } });
+    await addItem(token, baseProductId, 1);
+    await prisma.vendorBankDetails.update({
+      where: { vendorId: vendorOneId },
+      data: { enabled: false },
+    });
+    const blocked = await checkout(token, address.id);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('VENDOR_PAYMENT_NOT_CONFIGURED');
+    expect((await request(app).get('/api/v1/cart').set('Authorization', `Bearer ${token}`)).body.data.vendors).toHaveLength(1);
+    await prisma.vendorBankDetails.update({
+      where: { vendorId: vendorOneId },
+      data: { enabled: true },
+    });
+    await request(app).delete('/api/v1/cart').set('Authorization', `Bearer ${token}`);
+  });
+
   it('creates one multi-vendor parent order, snapshots current prices, and rotates no stock on duplicate submission', async () => {
     const token = await login(emails[0]);
     const address = await prisma.address.findFirstOrThrow({ where: { userId: customerId } });
@@ -427,6 +459,94 @@ describe('shopping cart and checkout', () => {
     expect(adminDetail.status).toBe(200);
     expect(adminDetail.body.data.vendorOrders).toHaveLength(2);
     expect(adminDetail.body.data.vendorOrders.find((order: { vendorId: string }) => order.vendorId === vendorOneId).commissionAmount).toBe(25);
+
+    const receiptImage = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=',
+      'base64'
+    );
+    const submitReceipt = (reference: string, amount: number) =>
+      request(app)
+        .post(`/api/v1/orders/${baseVendorOrder.id}/payment-receipts`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('Content-Type', 'image/png')
+        .set('X-Transaction-Reference', reference)
+        .set('X-Payment-Amount', String(amount))
+        .set('X-Transaction-Date', new Date().toISOString())
+        .set('X-File-Name', 'transfer.png')
+        .send(receiptImage);
+    expect((await submitReceipt('PAYMENT-MISMATCH', baseVendorOrder.total - 1)).status).toBe(400);
+    const invalidImage = await request(app)
+      .post(`/api/v1/orders/${baseVendorOrder.id}/payment-receipts`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'image/png')
+      .set('X-Transaction-Reference', 'PAYMENT-INVALID-IMAGE')
+      .set('X-Payment-Amount', String(baseVendorOrder.total))
+      .set('X-Transaction-Date', new Date().toISOString())
+      .set('X-File-Name', 'transfer.png')
+      .send(Buffer.from('not an image'));
+    expect(invalidImage.status).toBe(400);
+
+    const firstReceipt = await submitReceipt('PAYMENT-RETRY-ONE', baseVendorOrder.total);
+    expect(firstReceipt.status).toBe(201);
+    const firstReceiptRow = await prisma.paymentReceipt.findUniqueOrThrow({ where: { id: firstReceipt.body.data.id } });
+    uploadedReceiptPaths.push(fileURLToPath(new URL(`../private-uploads/payment-receipts/${firstReceiptRow.storageKey}`, import.meta.url)));
+    expect((await request(app)
+      .get(`/api/v1/orders/payment-receipts/${firstReceipt.body.data.id}/file`)
+      .set('Authorization', `Bearer ${token}`)).status).toBe(200);
+    expect((await request(app)
+      .get(`/api/v1/orders/payment-receipts/${firstReceipt.body.data.id}/file`)
+      .set('Authorization', `Bearer ${otherToken}`)).status).toBe(404);
+    expect((await request(app)
+      .get(`/api/v1/vendor/payments/${firstReceipt.body.data.id}/file`)
+      .set('Authorization', `Bearer ${otherVendorToken}`)).status).toBe(404);
+
+    const rejected = await request(app)
+      .post(`/api/v1/vendor/payments/${firstReceipt.body.data.id}/review`)
+      .set('Authorization', `Bearer ${vendorOneToken}`)
+      .send({ action: 'reject', reason: 'The transfer reference is not visible.' });
+    expect(rejected.status).toBe(200);
+    expect(rejected.body.data.rejectionReason).toBe('The transfer reference is not visible.');
+    expect((await submitReceipt('PAYMENT-RETRY-ONE', baseVendorOrder.total)).status).toBe(409);
+    const secondReceipt = await submitReceipt('PAYMENT-RETRY-TWO', baseVendorOrder.total);
+    expect(secondReceipt.status).toBe(201);
+    const secondReceiptRow = await prisma.paymentReceipt.findUniqueOrThrow({ where: { id: secondReceipt.body.data.id } });
+    uploadedReceiptPaths.push(fileURLToPath(new URL(`../private-uploads/payment-receipts/${secondReceiptRow.storageKey}`, import.meta.url)));
+
+    const verified = await request(app)
+      .post(`/api/v1/vendor/payments/${secondReceipt.body.data.id}/review`)
+      .set('Authorization', `Bearer ${vendorOneToken}`)
+      .send({ action: 'verify' });
+    expect(verified.status).toBe(200);
+    expect((await request(app)
+      .post(`/api/v1/vendor/payments/${secondReceipt.body.data.id}/review`)
+      .set('Authorization', `Bearer ${vendorOneToken}`)
+      .send({ action: 'verify' })).status).toBe(409);
+    const paymentOrder = await prisma.vendorOrder.findUniqueOrThrow({
+      where: { id: baseVendorOrder.id },
+      include: { paymentReceipts: { orderBy: { submittedAt: 'asc' } } },
+    });
+    expect(paymentOrder.paymentStatus).toBe('VERIFIED');
+    expect(paymentOrder.paymentReceipts.map((receipt) => receipt.status)).toEqual(['REJECTED', 'VERIFIED']);
+    expect(paymentOrder.paymentReceipts).toHaveLength(2);
+    expect((await prisma.vendorOrder.findUniqueOrThrow({ where: { id: variantVendorOrder.id } })).paymentStatus).toBe('UNPAID');
+    expect((await request(app)
+      .post(`/api/v1/vendor/payments/${secondReceipt.body.data.id}/review`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ action: 'verify' })).status).toBe(403);
+    const adminPayments = await request(app).get('/api/v1/admin/payments').set('Authorization', `Bearer ${adminToken}`);
+    expect(adminPayments.status).toBe(200);
+    expect(adminPayments.body.data.items.some((receipt: { referenceNumber: string }) => receipt.referenceNumber === 'PAYMENT-RETRY-TWO')).toBe(true);
+    const refund = await request(app)
+      .post(`/api/v1/admin/payments/vendor-orders/${baseVendorOrder.id}/refund`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'External refund confirmed by the finance team.' });
+    expect(refund.status).toBe(200);
+    expect(refund.body.data.paymentStatus).toBe('REFUNDED');
+    expect((await prisma.vendorOrder.findUniqueOrThrow({ where: { id: baseVendorOrder.id } })).orderStatus).toBe('PENDING');
+    expect((await request(app)
+      .post(`/api/v1/admin/payments/vendor-orders/${baseVendorOrder.id}/refund`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'Duplicate refund record.' })).status).toBe(409);
   });
 
   it('rolls back stock deductions and preserves the cart when order creation fails', async () => {
