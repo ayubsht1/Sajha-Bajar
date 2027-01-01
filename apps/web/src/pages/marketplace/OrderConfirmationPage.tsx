@@ -5,7 +5,9 @@ import { formatDateTime, formatNPR } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/Button';
 import { EmptyState } from '@/src/components/ui/States';
 import { OrderStatusBadge } from '@/src/components/shared/OrderStatusBadge';
-import { marketplaceService } from '@/src/services/marketplaceService';
+import { PaymentInstructions } from '@/src/components/shared/PaymentInstructions';
+import { marketplaceService, paymentStatusLabel } from '@/src/services/marketplaceService';
+import type { BankDetails } from '@/src/types';
 
 export function OrderConfirmationPage() {
   const { orderId } = useParams<{ orderId: string }>();
@@ -112,9 +114,20 @@ export function OrderConfirmationPage() {
               </span>
             </div>
 
-            <div className="bg-white border border-zinc-200 rounded-xl px-4 py-3 text-xs text-zinc-600">
-              Payment proof upload is pending backend integration. Amount payable: <strong>{formatNPR(vo.total)}</strong>
-            </div>
+            <PaymentInstructions
+              vendorOrderId={vo.id}
+              vendorName={vo.vendor?.name ?? 'Store'}
+              amountPayable={vo.total}
+              bankDetails={vo.bankDetailsSnapshot as BankDetails}
+              paymentStatus={paymentStatusLabel(vo.paymentStatus)}
+              paymentReceipt={vo.paymentReceipt}
+              allowUpload
+              onSubmitReceipt={async (payload) => {
+                await marketplaceService.submitPaymentReceipt(vo.id, payload);
+                const refreshed = await marketplaceService.getCustomerOrder(orderId!);
+                setParentOrder(refreshed);
+              }}
+            />
           </div>
         ))}
       </div>

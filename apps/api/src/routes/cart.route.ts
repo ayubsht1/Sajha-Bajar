@@ -32,7 +32,23 @@ const cartInclude = {
           images: { orderBy: { position: 'asc' as const } },
           variants: { select: { id: true } },
           vendor: {
-            select: { id: true, name: true, status: true, applicationStatus: true },
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              applicationStatus: true,
+              bankDetails: {
+                select: {
+                  bankName: true,
+                  accountHolderName: true,
+                  accountNumber: true,
+                  branchName: true,
+                  qrCodeUrl: true,
+                  paymentNote: true,
+                  enabled: true,
+                },
+              },
+            },
           },
           category: { select: { active: true } },
         },
@@ -350,7 +366,26 @@ async function lockAndLoadForCheckout(tx: Prisma.TransactionClient, item: CartEn
     include: {
       images: { orderBy: { position: 'asc' } },
       variants: { select: { id: true } },
-      vendor: { select: { id: true, name: true, status: true, applicationStatus: true, commissionRate: true } },
+      vendor: {
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          applicationStatus: true,
+          commissionRate: true,
+          bankDetails: {
+            select: {
+              bankName: true,
+              accountHolderName: true,
+              accountNumber: true,
+              branchName: true,
+              qrCodeUrl: true,
+              paymentNote: true,
+              enabled: true,
+            },
+          },
+        },
+      },
       category: { select: { active: true } },
     },
   });
@@ -465,6 +500,15 @@ cartRouter.post('/checkout', validateRequest(checkoutSchema), async (req, res, n
         group.subtotal = group.subtotal.add(entry.unitPrice.mul(entry.item.quantity));
         groups.set(entry.product.vendor.id, group);
       }
+      for (const group of groups.values()) {
+        if (!group.vendor.bankDetails?.enabled) {
+          throw new ApiError(
+            409,
+            'VENDOR_PAYMENT_NOT_CONFIGURED',
+            `${group.vendor.name} has not enabled bank transfer payments. Remove this vendor's items or try again later.`
+          );
+        }
+      }
 
       const vendorTotals = [...groups.values()].map((group) => {
         const shippingFee =
@@ -576,7 +620,14 @@ cartRouter.post('/checkout', validateRequest(checkoutSchema), async (req, res, n
             commissionRate: group.commissionRate,
             commissionAmount: group.commissionAmount,
             orderStatus: 'PENDING',
-            bankDetailsSnapshot: {},
+            bankDetailsSnapshot: {
+              bankName: group.vendor.bankDetails!.bankName,
+              accountHolderName: group.vendor.bankDetails!.accountHolderName,
+              accountNumber: group.vendor.bankDetails!.accountNumber,
+              branchName: group.vendor.bankDetails!.branchName,
+              qrCodeUrl: group.vendor.bankDetails!.qrCodeUrl,
+              paymentNote: group.vendor.bankDetails!.paymentNote,
+            },
             items: {
               create: group.items.map((entry) => ({
                 productId: entry.product.id,

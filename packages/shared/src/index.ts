@@ -8,6 +8,7 @@ export const paymentStatusSchema = z.enum([
   'Verification Pending',
   'Verified',
   'Rejected',
+  'Refunded',
 ]);
 export type PaymentStatus = z.infer<typeof paymentStatusSchema>;
 

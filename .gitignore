@@ -35,6 +35,8 @@ uploads/
 storage/
 apps/api/uploads/
 apps/api/storage/
+private-uploads/
+apps/api/private-uploads/
 
 # Logs, OS files, and local editor state
 *.log

@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Copy, Upload, FileImage, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import type { BankDetails, PaymentReceipt, PaymentStatus } from '@/src/types';
-import { fileToDataUrl, formatDateTime, formatNPR } from '@/src/lib/utils';
+import { formatDateTime, formatNPR } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/Button';
 import { Input, Textarea } from '@/src/components/ui/Input';
 import { OrderStatusBadge } from './OrderStatusBadge';
 import { VendorQrCode } from './VendorQrCode';
+import { marketplaceService } from '@/src/services/marketplaceService';
+import { getApiErrorMessage } from '@/src/services/api';
 
 interface PaymentInstructionsProps {
   vendorOrderId?: string;
@@ -17,11 +19,16 @@ interface PaymentInstructionsProps {
   paymentReceipt?: PaymentReceipt;
   allowUpload?: boolean;
   onSubmitReceipt?: (payload: {
-    imageUrl: string;
-    fileName: string;
+    file: File;
     referenceNumber: string;
+    paymentAmount: number;
+    transactionDate: string;
     note?: string;
-  }) => void;
+  }) => Promise<void>;
+}
+
+function localDateValue(date = new Date()) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
 export function PaymentInstructions({
@@ -39,10 +46,40 @@ export function PaymentInstructions({
     paymentReceipt?.referenceNumber || ''
   );
   const [note, setNote] = useState(paymentReceipt?.note || '');
-  const [imageUrl, setImageUrl] = useState<string>(paymentReceipt?.imageUrl || '');
-  const [fileName, setFileName] = useState<string>(paymentReceipt?.fileName || '');
+  const [paymentAmount, setPaymentAmount] = useState(String(amountPayable));
+  const [transactionDate, setTransactionDate] = useState(localDateValue());
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [receiptImageUrl, setReceiptImageUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!file) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  useEffect(() => {
+    if (!paymentReceipt?.id) {
+      setReceiptImageUrl(null);
+      return;
+    }
+    let imageUrl: string | null = null;
+    marketplaceService.getCustomerPaymentReceiptFile(paymentReceipt.id)
+      .then((url) => {
+        imageUrl = url;
+        setReceiptImageUrl(url);
+      })
+      .catch(() => setReceiptImageUrl(null));
+    return () => {
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
+    };
+  }, [paymentReceipt?.id]);
 
   const handleCopy = async (label: string, value: string) => {
     try {
@@ -58,7 +95,7 @@ export function PaymentInstructions({
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
       setError('Please upload an image file (PNG, JPG, or WEBP).');
       return;
     }
@@ -67,9 +104,7 @@ export function PaymentInstructions({
       return;
     }
     setError(null);
-    const dataUrl = await fileToDataUrl(file);
-    setImageUrl(dataUrl);
-    setFileName(file.name);
+    setFile(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -79,25 +114,47 @@ export function PaymentInstructions({
       setError('Please enter your bank transaction reference number.');
       return;
     }
-    if (!imageUrl) {
+    if (!file) {
       setError('Please attach a screenshot or photo of your transfer receipt.');
+      return;
+    }
+    const parsedAmount = Number(paymentAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setError('Enter the amount transferred.');
+      return;
+    }
+    if (!transactionDate) {
+      setError('Enter the transaction date.');
       return;
     }
     setError(null);
     setUploading(true);
-    await new Promise((r) => setTimeout(r, 250));
-    onSubmitReceipt({
-      imageUrl,
-      fileName: fileName || 'transfer-receipt.png',
-      referenceNumber: referenceNumber.trim(),
-      note: note.trim(),
-    });
-    setUploading(false);
-    toast.success('Payment proof submitted for vendor verification');
+    try {
+      await onSubmitReceipt({
+        file,
+        referenceNumber: referenceNumber.trim(),
+        paymentAmount: parsedAmount,
+        transactionDate: new Date(`${transactionDate}T00:00:00`).toISOString(),
+        note: note.trim(),
+      });
+      setFile(null);
+      toast.success('Payment proof submitted for vendor verification');
+    } catch (submitError) {
+      setError(getApiErrorMessage(submitError, 'Could not submit payment proof.'));
+    } finally {
+      setUploading(false);
+    }
   };
 
+  const hasBankInstructions = [
+    bankDetails?.bankName,
+    bankDetails?.accountHolderName,
+    bankDetails?.accountNumber,
+    bankDetails?.branchName,
+  ].every((value) => typeof value === 'string' && value.trim().length > 0);
   const canSubmit =
     allowUpload &&
+    hasBankInstructions &&
     onSubmitReceipt &&
     (paymentStatus === 'Awaiting Payment' || paymentStatus === 'Rejected');
 
@@ -137,67 +194,74 @@ export function PaymentInstructions({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-6 items-start">
-        <dl className="space-y-3 text-sm">
-          <div className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2.5">
-            <dt className="text-zinc-500 text-xs">Bank Name</dt>
-            <dd className="font-medium text-zinc-900 text-right">{bankDetails.bankName}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2.5">
-            <dt className="text-zinc-500 text-xs">Account Holder</dt>
-            <dd className="font-medium text-zinc-900 text-right">
-              {bankDetails.accountHolderName}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2.5">
-            <dt className="text-zinc-500 text-xs">Account Number</dt>
-            <dd className="flex items-center gap-2 font-mono font-semibold text-zinc-900 tabular-nums">
-              <span>{bankDetails.accountNumber}</span>
-              <button
-                type="button"
-                onClick={() => handleCopy('Account number', bankDetails.accountNumber)}
-                className="p-1 text-zinc-400 hover:text-zinc-900 rounded"
-                aria-label="Copy account number"
-              >
-                {copiedField === 'Account number' ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-              </button>
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2.5">
-            <dt className="text-zinc-500 text-xs">Branch</dt>
-            <dd className="text-zinc-800 text-right">{bankDetails.branchName}</dd>
-          </div>
-          {bankDetails.paymentNote && (
-            <p className="text-xs text-zinc-500 leading-relaxed pt-1">
-              Note: {bankDetails.paymentNote}
-            </p>
-          )}
-        </dl>
+      {hasBankInstructions ? (
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-6 items-start">
+          <dl className="space-y-3 text-sm">
+            <div className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2.5">
+              <dt className="text-zinc-500 text-xs">Bank Name</dt>
+              <dd className="font-medium text-zinc-900 text-right">{bankDetails.bankName}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2.5">
+              <dt className="text-zinc-500 text-xs">Account Holder</dt>
+              <dd className="font-medium text-zinc-900 text-right">
+                {bankDetails.accountHolderName}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2.5">
+              <dt className="text-zinc-500 text-xs">Account Number</dt>
+              <dd className="flex items-center gap-2 font-mono font-semibold text-zinc-900 tabular-nums">
+                <span>{bankDetails.accountNumber}</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy('Account number', bankDetails.accountNumber)}
+                  className="p-1 text-zinc-400 hover:text-zinc-900 rounded"
+                  aria-label="Copy account number"
+                >
+                  {copiedField === 'Account number' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2.5">
+              <dt className="text-zinc-500 text-xs">Branch</dt>
+              <dd className="text-zinc-800 text-right">{bankDetails.branchName}</dd>
+            </div>
+            {bankDetails.paymentNote && (
+              <p className="text-xs text-zinc-500 leading-relaxed pt-1">
+                Note: {bankDetails.paymentNote}
+              </p>
+            )}
+          </dl>
 
-        <div className="flex justify-center md:justify-end">
-          <VendorQrCode
-            qrCodeUrl={bankDetails.qrCodeUrl}
-            accountNumber={bankDetails.accountNumber}
-            vendorName={vendorName}
-            bankName={bankDetails.bankName}
-            size={140}
-          />
+          <div className="flex justify-center md:justify-end">
+            <VendorQrCode
+              qrCodeUrl={bankDetails.qrCodeUrl || undefined}
+              accountNumber={bankDetails.accountNumber}
+              vendorName={vendorName}
+              bankName={bankDetails.bankName}
+              size={140}
+            />
+          </div>
         </div>
-      </div>
+      ) : (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+          Payment instructions are unavailable for this order. Contact the store before transferring money.
+        </p>
+      )}
 
       {/* Existing submitted receipt summary */}
       {paymentReceipt && paymentStatus !== 'Awaiting Payment' && !canSubmit && (
         <div className="pt-4 border-t border-zinc-100 flex flex-col sm:flex-row gap-4 items-start">
-          <img
-            src={paymentReceipt.imageUrl}
-            alt={`Payment receipt ${paymentReceipt.referenceNumber}`}
-            referrerPolicy="no-referrer"
-            className="w-24 h-28 object-cover rounded-lg border border-zinc-200 bg-zinc-50 shrink-0"
-          />
+          {receiptImageUrl && (
+            <img
+              src={receiptImageUrl}
+              alt={`Payment receipt ${paymentReceipt.referenceNumber}`}
+              className="w-24 h-28 object-cover rounded-lg border border-zinc-200 bg-zinc-50 shrink-0"
+            />
+          )}
           <div className="space-y-1 text-xs">
             <p className="font-semibold text-zinc-900">Submitted Transfer Proof</p>
             <p className="text-zinc-600">
@@ -209,6 +273,12 @@ export function PaymentInstructions({
             <p className="text-zinc-500">
               Submitted {formatDateTime(paymentReceipt.submittedAt)}
             </p>
+            {paymentReceipt.paymentAmount != null && (
+              <p className="text-zinc-500">
+                Amount {formatNPR(paymentReceipt.paymentAmount)}
+                {paymentReceipt.transactionDate && ` · ${formatDateTime(paymentReceipt.transactionDate)}`}
+              </p>
+            )}
             {paymentReceipt.note && (
               <p className="text-zinc-600 pt-1">“{paymentReceipt.note}”</p>
             )}
@@ -240,22 +310,40 @@ export function PaymentInstructions({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Transaction Reference Number"
-              placeholder="e.g. NBL-2026-994120"
-              value={referenceNumber}
-              onChange={(e) => setReferenceNumber(e.target.value)}
-              required
-            />
+            <div className="space-y-4">
+              <Input
+                label="Transaction Reference Number"
+                placeholder="e.g. NBL-2026-994120"
+                value={referenceNumber}
+                onChange={(e) => setReferenceNumber(e.target.value)}
+                required
+              />
+              <Input
+                type="number"
+                min="0.01"
+                step="0.01"
+                label="Amount Transferred (NPR)"
+                value={paymentAmount}
+                onChange={(e) => setPaymentAmount(e.target.value)}
+                required
+              />
+              <Input
+                type="date"
+                label="Transaction Date"
+                value={transactionDate}
+                onChange={(e) => setTransactionDate(e.target.value)}
+                required
+              />
+            </div>
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-zinc-700">
                 Payment Screenshot / Slip
               </label>
               <label className="flex items-center justify-center gap-2 h-10 px-3 text-xs font-medium text-zinc-700 bg-zinc-50 border border-dashed border-zinc-300 rounded-lg hover:bg-zinc-100 hover:border-zinc-400 transition-colors cursor-pointer">
-                {fileName ? (
+                {file ? (
                   <>
                     <FileImage className="w-4 h-4 text-[#0F5132] shrink-0" />
-                    <span className="truncate">{fileName}</span>
+                    <span className="truncate">{file.name}</span>
                   </>
                 ) : (
                   <>
@@ -265,7 +353,7 @@ export function PaymentInstructions({
                 )}
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp"
                   onChange={handleFileChange}
                   className="sr-only"
                 />
@@ -273,16 +361,16 @@ export function PaymentInstructions({
             </div>
           </div>
 
-          {imageUrl && (
+          {previewUrl && file && (
             <div className="flex items-center gap-3 p-2.5 bg-zinc-50 border border-zinc-200 rounded-lg">
               <img
-                src={imageUrl}
+                src={previewUrl}
                 alt="Uploaded receipt preview"
                 className="w-12 h-14 object-cover rounded border border-zinc-200 bg-white"
               />
               <div className="text-xs text-zinc-600">
                 <p className="font-medium text-zinc-900">Screenshot attached</p>
-                <p>{fileName || 'receipt-image.png'}</p>
+                <p>{file.name}</p>
               </div>
             </div>
           )}

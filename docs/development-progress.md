@@ -2,169 +2,69 @@
 
 Audit date: 2026-12-31
 
-Progress is measured by working functionality, verification, and configuration completeness rather than by the number of generated files. A feature is marked complete only when source, workspace scripts, and an applicable build or runtime check have been verified.
+Progress estimates are based on implemented functionality and available verification, not file presence. Database-backed behavior is not considered runtime-verified when PostgreSQL is unavailable.
 
-## Frontend and backend integration milestone
+## Manual bank transfer payments milestone
 
-Audit date: 2026-12-31
+The manual bank-transfer workflow is implemented across the existing API and frontend structure. Customers submit one exact-amount payment proof per vendor order; vendors or administrators review it. Administrators can record confirmed external refunds. No payment gateway or automatic bank verification was added.
 
-**Overall: approximately 78% complete.**
+### Implemented
 
-| Integration area | Completion | Verified status |
+- Approved vendors can create/update bank account details, toggle bank transfer availability, and upload/remove an optional QR image.
+- Checkout rejects a cart if any vendor has not enabled bank transfer; each vendor order snapshots the bank instructions used at checkout.
+- Customer order confirmation/history shows per-vendor payment instructions and status and submits amount, transaction date, reference, note, and a validated image.
+- Receipt retries after rejection create new attempts while retaining prior submissions and their review history.
+- Receipt images are stored outside the public `/uploads` route and served only through authenticated customer/vendor/admin ownership-checked endpoints.
+- Vendor and admin payment lists support reviewing proofs, recording approval or a reasoned rejection, and viewing the payment event history. Only admins can record a confirmed external refund.
+- Payment status is separate from fulfillment status. Payment status now covers `UNPAID`, `PENDING_VERIFICATION`, `VERIFIED`, `REJECTED`, and `REFUNDED`.
+- Added database migration, authorization and workflow integration test cases, shared/frontend status types, and progress/schema/architecture documentation.
+
+### Completion by major module
+
+| Module | Estimate | Current assessment |
 |---|---:|---|
-| Axios API client and auth session | 90% | Axios with credentials, bearer access tokens, 401 refresh replay, refresh-on-start, and role guards is implemented. |
-| Registration/login/logout/profile | 85% | Real auth endpoints replace the login/register actions. Profile and address CRUD use new account API routes. |
-| Public catalog/categories/stores | 90% | React pages call public catalog, category, and store APIs with database-backed search/filter/pagination. |
-| Shopping cart and checkout | 85% | Cart CRUD, server totals, saved addresses, checkout, and order confirmation call live API routes. |
-| Customer order history | 80% | Customer order lists/details are live; payment receipt and dispute APIs remain unimplemented. |
-| Vendor management | 75% | Store profile, products, inventory, and vendor order status/fulfillment use live APIs where supported. |
-| Admin management | 70% | Settings, vendor applications, customers, categories, and orders are connected to supported APIs. |
-| Frontend route protection | 90% | Customer, vendor, and admin route groups are protected by role guards. |
+| Frontend scaffold and routing | 75% | Customer, vendor, and admin screens connect to supported APIs; dashboard analytics, disputes, reviews, wishlist, and some media flows remain mock/incomplete. |
+| Authentication and account access | 85% | JWT access, refresh-session rotation, logout, profile/address APIs, and role guards exist; account recovery, rate limiting, and production policies remain. |
+| Vendor/store management | 88% | Application review, store settings, local media, bank details, QR upload, and vendor authorization are implemented. |
+| Catalog, categories, and inventory | 90% | Search/filter/sort, catalog, variants, CRUD, inventory changes, and category management exist. |
+| Cart, checkout, and orders | 88% | Database cart, server totals, multi-vendor checkout, bank-configuration gate, order views, fulfillment, and cancellation are implemented. |
+| Manual payments | 75% | Schema/API/UI and targeted test cases are implemented and type/build checked, but database-backed tests and migration application are blocked. |
+| Reviews, wishlist, disputes, notifications | 15% | Schema/UI stubs exist; verified end-to-end workflows remain incomplete. |
+| Database and migrations | 82% | Prisma schema validates and client generates; the new SQL migration could not be applied or exercised against PostgreSQL. |
+| Testing and quality automation | 42% | Typechecks/builds pass; API tests cannot connect to PostgreSQL; no browser/E2E suite or CI exists. |
+| Security hardening | 60% | Payment ownership, private receipt retrieval, file type/size checks, amount matching, duplicate prevention, and transactional verification are implemented; storage and broader account controls remain. |
+| Deployment readiness | 20% | Workspace builds and development setup exist; production storage, deployment pipeline, migration run, monitoring, backups, and smoke tests remain. |
 
-### Successfully connected
+**Overall project estimate: approximately 79%.** This reflects existing marketplace functionality plus this payment implementation; it is not a claim that the new payment workflow passed live database testing.
 
-- Axios API client with credentialed cookies and automatic refresh-token replay.
-- Real registration, login, refresh, logout, `/auth/me`, profile update, and route-role enforcement.
-- Public product catalog, product detail, categories, public store directory/detail, variants, filtering, sorting, and pagination.
-- Database-backed cart CRUD and accurate server-calculated vendor/subtotals/shipping.
-- Saved address create/list/update/delete API routes and checkout address selection.
-- Server checkout, multi-vendor order creation, idempotency through the backend, and live order-confirmation/detail views.
-- Live customer order history and vendor/admin order views.
-- Vendor store profile, vendor product CRUD, inventory-adjustment service, and permitted vendor fulfillment-status updates.
-- Admin settings, category CRUD, vendor application approval/rejection, customer status, and admin order views.
-- Added integration-only backend surfaces: public `/api/v1/stores`, account address CRUD, account profile update, and admin customer management.
+### Verification results
 
-### Still using mock data or placeholder behavior
+- Workspace TypeScript typecheck (`npm.cmd run typecheck`): passed for shared, web, and API workspaces.
+- Workspace production build (`npm.cmd run build`): passed for shared, web, and API; Vite reports the existing large JavaScript chunk warning (about 1.18 MB minified).
+- `prisma validate`: passed.
+- `prisma generate`: passed on retry. The first attempt hit a transient Windows `EPERM` while replacing the query-engine DLL.
+- Targeted API tests (`cart-checkout.test.ts`, `vendor-management.test.ts`): both suites failed during setup because PostgreSQL at `localhost:5432` was unreachable; all 16 test cases were skipped.
+- `prisma migrate status`: blocked by the same unreachable PostgreSQL. The migration has not been applied or runtime-validated.
+- Browser/E2E testing: not run.
 
-- Payment receipt upload/verification and payment/dispute workflows remain placeholder UI; no backend endpoints are implemented.
-- Wishlist and review UI remain mock/local because no backend review/wishlist API exists.
-- Vendor overview charts and some dashboard summaries remain mock presentation data.
-- Admin overview/dispute surfaces retain mock dispute and historical chart data.
-- Vendor bank details/Qr management has no backend route and remains a placeholder.
-- Image uploads in the vendor product form are not sent to the binary image endpoint yet.
-- Some frontend pages still use the legacy marketplace Zustand store as presentation data fallback.
+### Remaining work, security, and reliability
 
-### Integration issues and remaining work
-
-- Frontend runtime behavior is not browser-verified because no database/browser environment was available.
-- API integration tests remain blocked by PostgreSQL/Docker availability.
-- Public store detail route uses the store slug and is served from `/api/v1/stores/:slug`.
-- Payment, reviews, wishlist, and vendor bank-details routes require a future backend milestone.
-- The large Vite bundle and existing `__dirname` warning remain.
-- The 28 API integration tests need to be rerun with PostgreSQL available.
-
-### Verification
-
-- `npm.cmd run typecheck`: Passed for shared, web, and API workspaces.
-- `npm.cmd run build`: Passed for all workspaces.
-- `npm.cmd run prisma:validate --workspace=@sajhabazaar/api`: Passed.
-- `npm.cmd test`: Blocked in suite setup: all 28 tests skipped because PostgreSQL at `localhost:5432` was unreachable and Docker Desktop’s Linux engine was unavailable.
-- `npm.cmd audit --omit=dev`: 4 high-severity Prisma tooling findings remain.
-
-## Latest verified project completion report
- 
-This latest report supersedes milestone-by-milestone estimates and remaining-work lists printed later in this document.
-
-### Overall status
-
-**Overall: approximately 78% complete.**
-
-| Major module | Completion | Verified status |
-|---|---:|---|
-| Frontend scaffold and routing | 55% | Most marketplace, account, vendor, and admin screens are present and the Vite production build passes; they remain largely mock/store-backed. |
-| Authentication and account access | 85% | JWT access tokens, refresh-session rotation, logout, role enforcement, account owner checks, and integration tests are implemented. |
-| Vendor and store management | 85% | Customer applications, approval/rejection, store profiles, approved-vendor restrictions, admin management, and local media uploads are implemented. |
-| Product catalog, categories, and inventory | 90% | Public catalog, vendor CRUD, variants, images, category management, stock adjustments, and inventory history are implemented. |
-| Cart, checkout, and order API | 75% | Database-backed cart, server-calculated checkout, multi-vendor orders, idempotency, stock reservation/rollback, cancellation, and role-bound order routes are implemented. |
-| Payments, disputes, reviews, wishlist, and account CRUD | 15% | Prisma models exist for most of these areas, but verified API/UI workflows are not implemented. |
-| Shared contracts and API foundations | 80% | Express, Zod, Prisma, Helmet, CORS, centralized errors, shared types, and route structure are established. |
-| Database and migrations | 85% | Comprehensive schema and migrations exist; migrations could not be revalidated because Docker and PostgreSQL are currently stopped. |
-| Testing and quality automation | 40% | TypeScript and build checks pass; 28 integration tests exist but currently cannot execute without PostgreSQL. No browser/E2E suite or CI exists. |
-| Security hardening | 50% | Core authz and validation are present, but rate limiting, recovery/verification, reuse-family hardening, secret rotation policy, and production configuration remain incomplete. |
-| Deployment readiness | 20% | Monorepo builds and Docker Compose definitions exist; production infrastructure, persistent media, environment setup, CI/CD, and hosting configuration are not complete. |
-
-The 78% overall estimate combines implemented and verified functionality. It is not a percentage of source files or planned milestones.
-
-### Completed milestones
-
-- Monorepo foundation for Vite/React/TypeScript, Express/TypeScript, and shared transport contracts.
-- PostgreSQL/Prisma foundation, comprehensive marketplace schema, migrations, Docker Compose definition, and database-level inventory/cart constraints.
-- Registration, login, bearer access tokens, HttpOnly refresh cookies, refresh rotation, logout, account owner-or-admin checks, and role enforcement.
-- Customer vendor applications, application status/rejection reasons, admin approval/rejection, approved-vendor access, store profile updates, and local logo/banner uploads.
-- Vendor product/variant CRUD, image upload validation, stock adjustments, inventory history, low-stock queries, soft archival, public catalog filters/search/sorting, and category administration.
-- Database-backed cart CRUD, current database price calculation, multi-vendor checkout, server-calculated totals and commission/shipping settings, stock locking/deduction, idempotency, vendor/admin/customer order views, fulfillment transitions, and pending cancellation with stock restoration.
-- Admin platform settings route and role-bound order access.
-- Existing React route map and layout/component scaffold for marketplace, customer account, vendor dashboard, and admin dashboard.
-
-### Partially completed features
-
-- Frontend/API integration: the screens compile and route, but authentication, cart, catalog, account, vendor, and admin operations remain substantially mock-backed.
-- Authentication: refresh rotation exists, but there is no rate limiting, email verification, password recovery, refresh-session reuse-family handling, or production administrator provisioning process.
-- Vendor/product media: local disk uploads work for development but are not production-durable.
-- Cart and checkout: backend behavior is implemented and integration tests exist, but the frontend does not exercise or submit the real API workflows end-to-end.
-- Order workflows: customer, vendor, and admin API operations exist, but payment proof, dispute resolution, reviews, and delivery notification workflows are incomplete or absent.
-- Database invariants: inventory and cart quantity guards exist; broader rating, commission, quantity, and domain constraints remain incomplete.
-- Deployment: builds pass locally, but no production deployment configuration or CI/CD pipeline is completed.
-
-### Pending major milestones
-
-1. Replace frontend mock/store behavior with authenticated API integration across customer, vendor, and admin surfaces.
-2. Implement address CRUD, profile updates, wishlist, reviews, and account security workflows.
-3. Implement payment receipt upload/verification, bank/payment instructions, dispute resolution, and notification/audit workflows.
-4. Add database seed data, admin bootstrap, and production-safe default configuration.
-5. Complete persistent production media storage using an external object store or durable disk.
-6. Add rate limiting, email verification/password recovery, refresh reuse-family/revocation policy, security headers and CORS verification for production origins.
-7. Add end-to-end and browser tests, CI, migration/backup procedures, logging/monitoring, and health/readiness deployment checks.
-8. Complete deployment configuration for API/database/frontend hosts and production secrets.
-
-### Testing and validation status
-
-- **Typecheck:** Passed on 2026-12-31 for shared, web, and API workspaces.
-- **Production build:** Passed for all workspaces on 2026-12-31. The web build emits:
-  - Vite native-config warning for `__dirname` in `apps/web/vite.config.ts`.
-  - 1.09 MB JavaScript bundle warning and a chunk-size warning.
-- **Prisma validation:** Passed. The schema is valid.
-- **Prisma generate:** Failed on 2026-12-31 with `EPERM` renaming `query_engine-windows.dll.node`; this appears to be a Windows file/process lock rather than a schema error.
-- **Database/migrations:** Could not be revalidated because Docker Desktop's Linux engine daemon is not available and PostgreSQL at `localhost:5432` is unreachable.
-- **API integration tests:** 28 tests are present across 4 suites, but the latest run failed in suite setup and all 28 tests were skipped because PostgreSQL was unreachable. The suite is currently not pass/fail verified in this environment.
-- **Historical test evidence:** Earlier repository work reported 28 passing tests in 4 suites before PostgreSQL was stopped, including auth, vendor, catalog, cart, checkout, cancellation, and concurrency scenarios. This report is not counting those results as a current run.
-- **Browser/E2E testing:** Not implemented; frontend runtime/API integration is not proven.
-- **Dependency audit:** Failed with 4 high-severity production findings in Prisma CLI/config transitive packages (`deepmerge-ts` and `effect`). The audit suggests a breaking Prisma 8 upgrade and it was not applied.
-
-### Security and reliability concerns
-
-- No login or API rate limiting is implemented.
-- Email verification and password recovery are absent.
-- Refresh-token reuse family/revocation policy and session cleanup are not implemented.
-- Administrator provisioning policy, production secret rotation, and breach-safe audit practices require a decision.
-- CORS has allowlisting, Helmet, bearer auth, refresh cookies, Zod validation, and centralized errors, but production CORS/secure-cookie configuration remains deployment-dependent.
-- Media is stored on local disk and lacks malware/format persistence guarantees, authorization delivery controls, and production durability.
-- The frontend currently trusts persisted mock authentication/cart state and does not establish a real authenticated API session.
-- Client-provided checkout totals and prices are not used by the backend; checkout is server-calculated in the implemented API.
-- Database constraints and server transactions cover key cart/inventory invariants, but not every domain invariant or all review/payment/dispute fields.
-- No structured logging, monitoring, alerting, backups, or audit retention policy is configured.
+- Run the new migration and API integration tests against PostgreSQL; verify multi-vendor payment, receipt ownership, rejection/retry, concurrent duplicate review, and manual refunds at runtime.
+- Receipt and QR/product/vendor media use local disk. Receipt files are private in local storage but not durable/production-ready; configure private object storage or an equivalent protected persistent service before deployment.
+- Receipt images receive signature and size validation but no malware scanning; there is no automatic bank transaction verification.
+- The previous nullable `imageUrl` receipt field is retained but not returned by the API. If a database contains legacy receipt URLs pointing to public `/uploads`, those files need an operational private-storage migration/cleanup before production.
+- Existing account security gaps remain: rate limiting, email verification/recovery, refresh-token reuse-family policy, production secret rotation, and admin provisioning.
+- Payment review does not constitute proof that funds cleared; a human must verify the external bank statement. Admin refund status is a manual record after an external refund, not a money movement.
+- Wishlist, reviews, disputes, notification workflows, dashboard summaries, and some upload flows remain mock or incomplete.
+- Existing npm audit findings (four high-severity Prisma-related transitive dependency findings from the prior audit) remain unaddressed; the major Prisma upgrade was not attempted.
 
 ### Deployment readiness
 
-**Ready:** repository/build structure, environment examples, Docker Compose development database, Prisma schema/migrations, API health route, and workspace scripts.
+**Not production-ready.** Before deployment, apply and verify migrations, run the database-backed tests, configure durable/private file storage, production secrets and HTTPS cookie/CORS policy, admin bootstrap, CI/CD, backups, monitoring/logging, and browser smoke tests.
 
-**Not ready:** Docker daemon/production database availability, persistent media storage, production secrets and origins, migration deployment procedure, seed/bootstrap process, CI/CD, HTTPS/cookie validation, backup/restore, monitoring, and browser smoke tests.
+## Earlier milestones
 
-### Known issues
-
-- Docker Desktop Linux engine was unavailable, so database-backed validation and tests could not run.
-- Current Prisma generate retry was blocked by a Windows EPERM file-lock.
-- The web build has an existing `__dirname` Vite warning and 1.09 MB bundle warning.
-- Frontend cart, authentication, account, vendor, and admin state is persisted mock/demo state rather than live API state.
-- `apps/web/.env.example` is AI Studio-oriented and does not fully document API integration variables.
-- No database seed data is defined or verified.
-- npm audit reports 4 high-severity Prisma tooling findings; Prisma 8 migration has not been attempted.
-- No unit suite for frontend logic, E2E suite, or CI workflow exists.
-## Estimated completion
-
-**Overall: approximately 68% complete.**
-
-This estimate reflects a broad frontend scaffold, PostgreSQL/Prisma foundations, verified authentication/RBAC, vendor/store management, product catalog/inventory APIs, and cart/checkout/order APIs. Payment, review/wishlist/account workflows and frontend-to-API integration remain incomplete.
+Historical milestone notes below are retained for context. The latest status above supersedes their older estimates and remaining-work statements.
 
 ## Product catalog and inventory milestone
 

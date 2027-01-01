@@ -14,6 +14,31 @@ const orderItemSelect = {
   variantAttributes: true,
 } satisfies Prisma.OrderItemSelect;
 
+const paymentReceiptSelect = {
+  id: true,
+  vendorOrderId: true,
+  fileName: true,
+  referenceNumber: true,
+  paymentAmount: true,
+  transactionDate: true,
+  note: true,
+  status: true,
+  submittedAt: true,
+  verifiedAt: true,
+  rejectionReason: true,
+  storageKey: true,
+} satisfies Prisma.PaymentReceiptSelect;
+
+const paymentEventSelect = {
+  id: true,
+  action: true,
+  fromStatus: true,
+  toStatus: true,
+  note: true,
+  createdAt: true,
+  actor: { select: { id: true, name: true, role: true } },
+} satisfies Prisma.PaymentEventSelect;
+
 export const customerOrderSelect = {
   id: true,
   orderNumber: true,
@@ -35,12 +60,16 @@ export const customerOrderSelect = {
       subtotal: true,
       shippingFee: true,
       total: true,
+      paymentStatus: true,
       orderStatus: true,
+      bankDetailsSnapshot: true,
       trackingNumber: true,
       createdAt: true,
       updatedAt: true,
       vendor: { select: { id: true, name: true, slug: true } },
       items: { select: orderItemSelect },
+      paymentReceipts: { select: paymentReceiptSelect, orderBy: { submittedAt: 'asc' } },
+      paymentEvents: { select: paymentEventSelect, orderBy: { createdAt: 'asc' } },
     },
   },
 } satisfies Prisma.ParentOrderSelect;
@@ -67,11 +96,15 @@ export const vendorOrderSelect = {
   total: true,
   commissionRate: true,
   commissionAmount: true,
+  paymentStatus: true,
+  bankDetailsSnapshot: true,
   orderStatus: true,
   trackingNumber: true,
   createdAt: true,
   updatedAt: true,
   items: { select: orderItemSelect },
+  paymentReceipts: { select: paymentReceiptSelect, orderBy: { submittedAt: 'asc' } },
+  paymentEvents: { select: paymentEventSelect, orderBy: { createdAt: 'asc' } },
   parentOrder: {
     select: {
       id: true,
@@ -97,6 +130,15 @@ function formatItems<T extends { unitPrice: Prisma.Decimal; lineTotal: Prisma.De
   }));
 }
 
+function formatPaymentReceipt<T extends { paymentAmount: Prisma.Decimal | null; id: string; storageKey: string | null }>(receipt: T) {
+  const { storageKey, ...safeReceipt } = receipt;
+  return {
+    ...safeReceipt,
+    paymentAmount: safeReceipt.paymentAmount?.toNumber() ?? null,
+    fileUrl: storageKey ? `/api/v1/orders/payment-receipts/${safeReceipt.id}/file` : null,
+  };
+}
+
 export function formatCustomerOrder(order: CustomerOrder) {
   return {
     ...order,
@@ -107,6 +149,10 @@ export function formatCustomerOrder(order: CustomerOrder) {
       subtotal: vendorOrder.subtotal.toNumber(),
       shippingFee: vendorOrder.shippingFee.toNumber(),
       total: vendorOrder.total.toNumber(),
+      paymentReceipts: vendorOrder.paymentReceipts.map(formatPaymentReceipt),
+      paymentReceipt: vendorOrder.paymentReceipts.length
+        ? formatPaymentReceipt(vendorOrder.paymentReceipts[vendorOrder.paymentReceipts.length - 1])
+        : null,
       items: formatItems(vendorOrder.items),
     })),
   };
@@ -124,6 +170,10 @@ export function formatAdminOrder(order: AdminOrder) {
       total: vendorOrder.total.toNumber(),
       commissionRate: vendorOrder.commissionRate.toNumber(),
       commissionAmount: vendorOrder.commissionAmount.toNumber(),
+      paymentReceipts: vendorOrder.paymentReceipts.map(formatPaymentReceipt),
+      paymentReceipt: vendorOrder.paymentReceipts.length
+        ? formatPaymentReceipt(vendorOrder.paymentReceipts[vendorOrder.paymentReceipts.length - 1])
+        : null,
       items: formatItems(vendorOrder.items),
     })),
   };
@@ -137,6 +187,10 @@ export function formatVendorOrder(order: VendorOrder) {
     total: order.total.toNumber(),
     commissionRate: order.commissionRate.toNumber(),
     commissionAmount: order.commissionAmount.toNumber(),
+    paymentReceipts: order.paymentReceipts.map(formatPaymentReceipt),
+    paymentReceipt: order.paymentReceipts.length
+      ? formatPaymentReceipt(order.paymentReceipts[order.paymentReceipts.length - 1])
+      : null,
     items: formatItems(order.items),
   };
 }

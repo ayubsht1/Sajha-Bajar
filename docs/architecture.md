@@ -24,7 +24,7 @@ The current UI consumes these resource shapes, derived from `apps/web/src/types/
 
 ## API organization
 
-The intended versioned resource groups are `/api/v1/auth`, `/catalog`, `/products`, `/stores`, `/categories`, `/account`, `/addresses`, `/wishlist`, `/orders`, `/vendor`, `/admin`, `/payments`, `/reviews`, and `/disputes`. Handlers should remain thin: routes validate input, controllers translate transport shapes, services enforce role and business rules, and Prisma persists records.
+Implemented versioned resource groups include `/api/v1/auth`, `/products`, `/stores`, `/categories`, `/account`, `/cart`, `/orders`, `/vendor`, and `/admin`. Payment operations use existing resource boundaries rather than duplicate endpoints: `/api/v1/orders/:vendorOrderId/payment-receipts`, `/api/v1/vendor/payments`, `/api/v1/admin/payments`, and `/api/v1/vendor/me/bank-details`.
 
 Implemented API areas:
 
@@ -36,18 +36,20 @@ Implemented API areas:
 - Vendor-owned product CRUD, image upload, variants, and inventory adjustments under `/api/v1/vendor/products`.
 - Public published/in-stock product catalog under `/api/v1/products`.
 - Public active category reads and admin category management under `/api/v1/categories` and `/api/v1/admin/categories`.
-
-Order, checkout, payment, and dispute APIs remain unimplemented.
+- Database-backed cart and checkout under `/api/v1/cart`, including per-vendor order creation, server-calculated totals, idempotency, and stock reservation.
+- Customer, vendor, and admin order routes, fulfillment transitions, and cancellation under `/api/v1/orders`, `/api/v1/vendor/orders`, and `/api/v1/admin/orders`.
+- Vendor bank-transfer details, enabled toggle, and optional QR upload. Checkout requires bank transfer enabled for each vendor and snapshots payment instructions per vendor order.
+- Customer receipt submission/history, vendor/admin review, authenticated private receipt delivery, and administrator-only manual refund recording. Payment status remains distinct from fulfillment status.
 
 ## Integration principles
 
 - PostgreSQL is authoritative for account, catalog, inventory, order, payment-review, and admin state.
 - Keep the Zustand client state for transient UI and, if desired, a guest cart. Revalidate product, vendor, stock, price, shipping, and commission values server-side at checkout.
-- Use Axios for HTTP calls and TanStack Query for remote cache/loading/error state in a later integration milestone.
+- The frontend uses the existing Axios service layer for implemented API workflows and retains the current page/component state patterns.
 - Preserve current page/component UX; API integration should replace mock data access rather than duplicate or redesign components.
 - Protect account/vendor/admin data with server-side authorization. Avoid returning vendor bank account details except to authorized vendor/admin views and the relevant order checkout/payment flow.
 - Store uploaded image objects outside PostgreSQL and persist URLs/metadata. Do not persist base64 uploads in local storage.
-- Current vendor and product image uploads use the ignored local `apps/api/uploads` directory for development. Production requires persistent Render storage or external object storage.
+- Vendor/product/QR media uses ignored local `apps/api/uploads`. Payment proof images use ignored `apps/api/private-uploads/payment-receipts`, not the public static route, and are delivered through ownership-checked API endpoints. These local-disk implementations are development-only; production requires durable storage with private receipt access controls.
 
 ## Configuration and security
 

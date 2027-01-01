@@ -42,6 +42,10 @@ const statusStyles: Record<string, { text: string; icon: React.ReactNode }> = {
     text: 'text-red-700',
     icon: <XCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />,
   },
+  Refunded: {
+    text: 'text-blue-800',
+    icon: <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />,
+  },
   // Order statuses
   Pending: {
     text: 'text-zinc-700',
