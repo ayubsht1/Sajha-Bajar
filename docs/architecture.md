@@ -8,6 +8,25 @@
 
 The repository uses npm workspaces without a monorepo framework. Frontend and API development scripts are separate so either app can be started independently.
 
+## Docker development topology
+
+Docker Compose runs the existing PostgreSQL 16 service alongside development containers for the API and web app:
+
+```text
+Browser -- http://localhost:3000 --> Vite/React container
+   |                                  |
+   | Axios to VITE_API_BASE_URL       | HMR from mounted workspace
+   v                                  |
+Express API container :4000 <---------+
+   |
+   +-- Prisma DATABASE_URL --> postgres:5432 / sajha_bazaar
+   +-- TEST_DATABASE_URL ---> postgres:5432 / sajha_bazaar_test
+```
+
+The browser-facing API base URL intentionally uses `localhost:4000`; Docker's `postgres` service hostname is used only for container-to-container database traffic. The API waits for the PostgreSQL health check, generates Prisma Client, then starts the existing `tsx watch` development command. Vite and the API mount the workspace for hot reload; Vite polling is enabled for Docker Desktop bind mounts. Compose publishes the development frontend/API ports and binds the PostgreSQL port to loopback only.
+
+The PostgreSQL named volume remains `sajha_bazaar_postgres_data`. Stopping with `docker compose down` retains it. The opt-in `test-db-init` tool creates the `_test` database only if absent; API tests require a distinct `_test` URL, apply migrations only to that database, and refuse to use the development database URL. Compose does not apply migrations or seed/reset development data automatically.
+
 ## Existing frontend contract inventory
 
 The current UI consumes these resource shapes, derived from `apps/web/src/types/index.ts` and the page workflows:
@@ -56,3 +75,5 @@ Implemented API areas:
 Runtime configuration is parsed by Zod in `apps/api/src/config/env.ts`. `.env` files, dependencies, build output, local uploads, and generated Prisma clients are excluded from Git. Example environment files remain trackable.
 
 The backend foundation enables Helmet, a configured credentialed CORS origin, bounded JSON request bodies, structured 404/error responses, and a reusable Zod request-validation middleware.
+
+Docker development settings are split between the root `.env` (PostgreSQL/Compose and browser API URL) and `apps/api/.env` (API secrets and native development URLs). Compose overrides database URLs inside the API container with Docker service-name URLs. The development Dockerfiles use `npm ci` with the tracked npm workspace lockfile; their Compose commands and volume mounts are not production deployment configuration.

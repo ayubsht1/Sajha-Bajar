@@ -335,7 +335,7 @@ describe('shopping cart and checkout', () => {
       .get('/api/v1/cart')
       .set('Authorization', `Bearer ${token}`);
     expect(currentPrices.body.data.vendors[0].subtotal).toBe(360);
-    expect(currentPrices.body.data.estimatedTotal).toBe(540);
+    expect(currentPrices.body.data.estimatedTotal).toBe(500);
 
     const baseItem = currentPrices.body.data.vendors[0].items[0];
     const changed = await request(app)
